@@ -6917,7 +6917,8 @@ async function localBrainFetch(req, ms) {
 function isLocalBrainGpuDisposedError(err) {
     const msg = String((err && err.message) || err || '');
     // WebGPU / WebLLM: "Object has already been disposed", context lost, GPU device lost, etc.
-    return /disposed|context\s*lost|device\s*lost|\bGPU\b|WebGPU|adapter lost|out of memory|\boom\b|vram|allocat/i.test(msg);
+    /* FIX: sertakan galat WebGPU nyata dari perangkat, mis. "Failed to execute 'mapAsync' on 'GPUBuffer': A valid external Instance reference no longer exists." — \bGPU\b tidak cocok dengan "GPUBuffer" sehingga engine rusak dibiarkan jadi zombie */
+    return /disposed|context\s*lost|device\s*lost|\bGPU\b|WebGPU|GPU(Buffer|Device|Queue|Adapter|Texture|Pipeline)|mapAsync|external Instance|Instance reference|no longer exists|device\s*(was\s*)?(destroyed|lost)|adapter lost|out of memory|\boom\b|vram|allocat/i.test(msg);
 }
 async function forceUnloadLocalBrain(reason) {
     try {
@@ -6952,7 +6953,7 @@ function localBrainFailed(err, where) {
         try { renderLocalBrainBtn(); } catch (e) {}
         try { updateEngineBadge(); } catch (e) {}
         try {
-            showToast('Koneksi GPU terputus karena perubahan jaringan. Silakan muat ulang Local Brain.', 5000, true);
+            showToast('Sesi GPU perangkat tertutup (memori GPU kurang / tab di latar / driver reset). Local Brain dibuang — ketuk lagi untuk memuat ulang, atau pakai API online.', 6000, true);
         } catch (e) {}
         try { logEvent('ERROR', '[LOCAL BRAIN] ' + where + ': GPU/disposed — ' + msg.slice(0, 160)); } catch (e) {}
         try { if (err && typeof err === 'object') err.localBrainGpuDead = true; } catch (e) {}
@@ -7052,6 +7053,8 @@ async function initLocalBrain() {
         logEvent('ERROR', '[LOCAL BRAIN] WebGPU tidak didukung — fallback ONLINE API');
         return false;
     }
+    /* FIX: engine yang sudah ditandai error tidak boleh dipakai ulang (zombie) — buang lalu muat bersih */
+    if (mlcEngine && localBrainStatus === 'error') { try { await forceUnloadLocalBrain('muat ulang setelah error (engine rusak tidak dipakai ulang)'); } catch (e) {} }
     if (mlcEngine) {   // model sudah termuat sebelumnya: aktifkan lagi tanpa unduh ulang
         localBrainActive = true; localBrainStatus = 'ready';
         applyLocalBrainGuard(true); renderLocalBrainBtn();
