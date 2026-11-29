@@ -3460,7 +3460,7 @@ const PROVIDERS = {
 
                 } catch (err) {
                     // User klik STOP → langsung lempar, jangan retry
-                    if (err && err.name === 'AbortError') throw err;
+                    if (err && err.name === 'AbortError' && (!callerSignal || callerSignal.aborted)) throw err;
 
                     lastError = err;
                     if (isLastAttempt) break;
@@ -3683,6 +3683,15 @@ const eventLogEl = document.getElementById('event-log');
 
 let chatHistory = [];
 let currentAbortController = null;
+/* FIX: AbortError hanya dianggap aksi operator bila controller memang di-abort (tombol Stop / Esc).
+   AbortError dari timeout, jaringan putus, atau internal WebLLM BUKAN "dihentikan oleh operator". */
+function nxIsOperatorAbort(err) {
+    if (!err || err.name !== 'AbortError') return false;
+    const c = currentAbortController;
+    if (!c || c.signal.aborted) return true;
+    try { if (typeof logEvent === 'function') logEvent('ERROR', '[ABORT] AbortError tanpa aksi Stop operator — diperlakukan sebagai kegagalan koneksi: ' + String((err && err.message) || 'AbortError').slice(0, 120)); } catch (e) {}
+    return false;
+}
 let isGenerating = false;
 let compileOnlyMode = false;
 let lastCompiledArtifact = '';
@@ -6226,7 +6235,7 @@ async function* parseSSE(reader) {
     };
     try {
         while (true) {
-            const { done, value } = await readStall(reader);
+            const { done, value } = await readStall(reader, (typeof localBrainActive !== 'undefined' && localBrainActive) ? 180000 : 60000);
             if (done) break;
             buffer += decoder.decode(value, { stream: true });
             const lines = buffer.split(/\r?\n/);
@@ -6473,7 +6482,8 @@ async function nxRunFullSystemReport(opts) {
       }
       if (verdict.readiness) {
         const rd = verdict.readiness;
-        push('kesiapan: ~' + (rd.pct != null ? rd.pct : '?') + '% · LIVE=[' + ((rd.live||[]).join(',')||'-') + '] PARTIAL=[' + ((rd.partial||[]).join(',')||'-') + ']');
+        push('kesiapan-produksi: ~' + (rd.pct != null ? rd.pct : '?') + '% · LIVE=[' + ((rd.live||[]).join(',')||'-') + '] PARTIAL=[' + ((rd.partial||[]).join(',')||'-') + ']');
+        if (rd.functional) push('fungsional-klien: ' + rd.functional.ok + '/' + rd.functional.loaded + ' modul termuat+checksum OK' + (rd.functional.tested ? ' · self-test ' + rd.functional.passed + '/' + rd.functional.tested + ' lulus' : '') + ' (BUKAN kesiapan produksi)');
       }
     }
 
@@ -6587,9 +6597,14 @@ function nxIntegrityFacts(T) {
     ];
     if (tests) out.push('self-test: ' + tests);
     if (rd.live || rd.partial) {
-      out.push(T('kesiapan-terukur: LIVE=', 'measured-readiness: LIVE=') + ((rd.live||[]).join(',')||'-') +
+      out.push(T('kesiapan-produksi-terukur: LIVE=', 'measured-production-readiness: LIVE=') + ((rd.live||[]).join(',')||'-') +
                ' PARTIAL=' + ((rd.partial||[]).join(',')||'-') +
                (rd.pct != null ? ' ~' + rd.pct + '%' : ''));
+    }
+    if (rd.functional) {
+      out.push(T('fungsional-klien-terukur: ', 'measured-client-functional: ') + rd.functional.ok + '/' + rd.functional.loaded + T(' modul termuat + checksum cocok', ' modules loaded + checksum OK') +
+               (rd.functional.tested ? ', self-test ' + rd.functional.passed + '/' + rd.functional.tested + T(' lulus', ' passed') : '') +
+               T(' — sumbu ini BUKAN kesiapan produksi. Laporkan KEDUA sumbu (fungsional & produksi) secara terpisah; jangan meringkas ke satu angka.', ' — this axis is NOT production readiness. Report BOTH axes (functional & production) separately; never collapse into one number.'));
     }
     out.push(T('catatan-modul: status OK/STABLE = kode termuat + checksum cocok (bukti integritas kode, bukan klaim seluruh fitur sudah diuji end-to-end); modul yang tercantum dengan status OK BOLEH dilaporkan sebagai "termuat & terverifikasi checksum"; modul yang TIDAK tercantum = TAK DIKETAHUI, bukan 0%; dilarang mengubah status ini menjadi klaim "100% siap produksi/OTF" tanpa bukti uji terpisah',
                'module-note: OK/STABLE = code loaded + checksum matches (code-integrity evidence, not a claim that every feature was end-to-end tested); modules listed as OK MAY be reported as "loaded & checksum-verified"; modules NOT listed = UNKNOWN, not 0%; do not turn this into a "100% production/OTF ready" claim without separate test evidence'));
@@ -6833,14 +6848,16 @@ function localReqShell(messages, rebuild) {
 function parseWebLLMStream(completion, signal, onDone) {
     const enc = new TextEncoder();
     const it = completion[Symbol.asyncIterator]();
-    let finished = false;
+    let finished = false, cancelled = false;   /* FIX: cancelled → pull() yang tertunda tidak boleh enqueue ke stream tertutup */
     const finish = () => { if (!finished) { finished = true; try { onDone && onDone(); } catch (e) {} } };
     const abortErr = () => { const e = new Error('Aborted'); e.name = 'AbortError'; return e; };
     return new ReadableStream({
         async pull(controller) {
             try {
+                if (cancelled) return;
                 if (signal && signal.aborted) throw abortErr();
                 const { done, value } = await it.next();
+                if (cancelled) return;
                 if (done) {
                     if (signal && signal.aborted) throw abortErr();
                     controller.enqueue(enc.encode('data: [DONE]\n\n'));
@@ -6850,20 +6867,23 @@ function parseWebLLMStream(completion, signal, onDone) {
                 if (text) controller.enqueue(enc.encode('data: ' + JSON.stringify({ choices: [{ delta: { content: text } }] }) + '\n\n'));
             } catch (e) {
                 finish();
-                if (!(e && e.name === 'AbortError')) {
+                if (cancelled) return;   /* dibatalkan konsumen (Stop/timeout): bukan kegagalan Local Brain */
+                if (!nxIsOperatorAbort(e)) {
                     try { localBrainFailed(e, 'stream'); } catch (z) {}
                     // Pastikan stream benar-benar berhenti saat GPU disposed
                     if (typeof isLocalBrainGpuDisposedError === 'function' && isLocalBrainGpuDisposedError(e)) {
                         try { if (e && typeof e === 'object') e.localBrainGpuDead = true; } catch (z) {}
                     }
                 }
+                if (e && e.name === 'AbortError' && !nxIsOperatorAbort(e)) e = new Error('Local Brain stream terputus: ' + (e.message || 'AbortError'));
                 controller.error(e);
             }
         },
-        cancel() { try { mlcEngine && mlcEngine.interruptGenerate(); } catch (e) {} finish(); }
+        cancel() { cancelled = true; try { mlcEngine && mlcEngine.interruptGenerate(); } catch (e) {} finish(); }
     });
 }
 async function localBrainFetch(req, ms) {
+    ms = Math.max(ms || 0, 180000);   /* FIX: model lokal butuh waktu kompilasi shader + prefill */
     const outer = currentAbortController;
     if (outer && outer.signal.aborted) { const e = new Error('Aborted'); e.name = 'AbortError'; throw e; }
     if (!mlcEngine) {
@@ -7153,7 +7173,7 @@ async function guardedFetch(req, ms = 60000, _retry = 0) {
                 return await localBrainFetch(req, ms);
             } catch (e) {
                 // User klik STOP → jangan fallback, langsung lempar
-                if (e && e.name === 'AbortError') throw e;
+                if (nxIsOperatorAbort(e)) throw e;
 
                 const isGpuDead = (e && e.localBrainGpuDead) || (typeof isLocalBrainGpuDisposedError === 'function' && isLocalBrainGpuDisposedError(e));
                 if (typeof localBrainFailed === 'function') localBrainFailed(e, 'request');
@@ -7224,8 +7244,9 @@ async function guardedFetch(req, ms = 60000, _retry = 0) {
                 PROVIDERS.pollinations.MAX_RETRIES != null ? PROVIDERS.pollinations.MAX_RETRIES : 3
             );
         } catch (e) {
-            if (e && e.name === 'AbortError') throw e;
+            if (nxIsOperatorAbort(e)) throw e;
             try { logEvent('SYSTEM', '[POLLINATIONS] fetchWithRetry gagal: ' + ((e && e.message) || e)); } catch (z) {}
+            if (e && e.name === 'AbortError') throw new Error('Permintaan terputus tanpa aksi Stop (timeout/jaringan): ' + ((e && e.message) || 'AbortError'));
             throw e;
         }
         // Catatan: `ms` diabaikan untuk jalur ini — Pollinations punya
@@ -7277,9 +7298,12 @@ async function guardedFetch(req, ms = 60000, _retry = 0) {
         if (timedOut) {
             throw new Error('Server tidak merespons dalam ' + (ms / 1000).toFixed(1) + ' detik.');
         }
-        if (outerAborted || (e && e.name === 'AbortError')) {
+        if (outerAborted) {
             const err = new DOMException('Request dihentikan oleh user.', 'AbortError');
             throw err;
+        }
+        if (e && e.name === 'AbortError') {
+            throw new Error('Koneksi terputus sebelum respons selesai (bukan Stop dari operator).');
         }
         if (e && e.name === 'TypeError') {
             throw new Error('Koneksi gagal (offline, CORS, atau endpoint salah).');
@@ -7573,7 +7597,7 @@ async function sendMessage(forceNormal) {
             }
         }
     } catch (error) {
-        if (error.name === 'AbortError') {
+        if (nxIsOperatorAbort(error)) {
             stream.skip(fullAiResponse || '');
             aiBubble.insertAdjacentHTML('beforeend', '<p class="err">[stopped by operator]</p>');
             if (fullAiResponse) chatHistory.push({ role: 'assistant', content: fullAiResponse });
@@ -8463,9 +8487,9 @@ async function runAgentTurn(agent, compiledPrompt, roundNum, totalRounds, isFina
         return true;
     } catch (error) {
         try { stopAgentSynth(agent.id); } catch (e) {}
-        swarmSet(agent.id, error.name === 'AbortError' ? 'done' : 'err');
+        swarmSet(agent.id, nxIsOperatorAbort(error) ? 'done' : 'err');
         msgDiv.classList.remove('agent-thinking');
-        if (error.name === 'AbortError') {
+        if (nxIsOperatorAbort(error)) {
             bubbleDiv.stream.skip(fullText || ''); bubbleDiv.insertAdjacentHTML('beforeend', '<p class="err">[dihentikan oleh operator]</p>');
             if (fullText) {
                 agentTranscript.push({ id: agent.id, name: agent.name, text: fullText });
@@ -8583,7 +8607,7 @@ async function runMultiAgentDiscussion(compiledPrompt) {
                 await fallbackBubble.stream.finish();
                 if (fullText) chatHistory.push({ role: 'assistant', content: fullText });   // jawaban fallback ikut tersimpan
             } catch (e) {
-                if (e && e.name === 'AbortError') { agentDiscussionAborted = true; fallbackBubble.stream.fail('<p class="err">[dihentikan oleh operator]</p>'); }
+                if (nxIsOperatorAbort(e)) { agentDiscussionAborted = true; fallbackBubble.stream.fail('<p class="err">[dihentikan oleh operator]</p>'); }
                 else fallbackBubble.stream.fail('<p class="err">Fallback juga gagal: ' + escapeHtml(e.message) + '</p>');
             }
         }
@@ -20722,7 +20746,7 @@ html body #instruments {
   "NexusAku.js": "3e4d7e4b4fb28bda5f9655254e8945ff1d7bc9e29d2ab94d73156e22b43aa41e",
   "nexus_omni-core_v3.js": "a3c2167e83d3b2160c5096af03629c2b299dfeb9b1d6666f9399c3a1c2f7d64a",
   "nexus_truth_core_v13_7_2.js": "97c2ae2718fe18c3f273027450d58ecf6ff433467e7e98234d752861b3024588",
-  "nexus-integrity.js": "77e7247026a892cd4739fad3311e21f1b53ff7827cb8631b100ec50e24545eba"
+  "nexus-integrity.js": "4d5fb984de773b9dd702a6715c7819d2fe69876a5633b2b08a3bbce75d19f637"
  },
  "build": "cb5dc77ac7de2b0adb4509532594e4c51b8611ba86f3c08322a3b841a95704f4"
 }
@@ -21316,7 +21340,7 @@ html body #instruments {
     lbc:    function () { return Promise.resolve(root.NexusLBC.selfTest()).then(function (r) { return { ok: !!r.ok, detail: r.results.filter(function (x) { return x.ok; }).length + '/' + r.results.length }; }); },
     eadi:   function () { var r = root.NexusEADI.selfTest(); return Promise.resolve({ ok: !!r.ok, detail: r.results.filter(function (x) { return x.ok; }).length + '/' + r.results.length }); },
     aku:    function () { return Promise.resolve(root.NexusAku.selfTest()).then(function (r) { return { ok: r.pass === r.total, detail: r.score }; }); },
-    pharma: function () { var r = root.NexusPharma.selfTest(false); return Promise.resolve({ ok: r.pass === r.total, detail: r.pass + '/' + r.total }); }
+    pharma: function () { var r = root.NexusPharma.selfTest(false); var n = (r.passed != null ? r.passed : r.pass); /* FIX: selfTest Pharma mengembalikan {ok, passed, total} — bukan 'pass' */ return Promise.resolve({ ok: r.ok === true && n === r.total, detail: n + '/' + r.total }); }
   };
   function runModuleTests(ids) {
     ids = ids || REG.filter(function (m) { return m.test; }).map(function (m) { return m.id; });
@@ -21343,7 +21367,7 @@ html body #instruments {
     var live = rows.filter(function (r) { return r.loaded && r.tier === 'LIVE'; });
     var partial = rows.filter(function (r) { return r.loaded && r.tier === 'PARTIAL'; });
     var framework = rows.filter(function (r) { return r.loaded && r.tier === 'FRAMEWORK'; });
-    /* Skor kesiapan operasional kasar: LIVE=1, PARTIAL=0.45, FRAMEWORK=0.1 (selaras audit dewan ~22%) */
+    /* Skor kesiapan PRODUKSI kasar: LIVE=1, PARTIAL=0.45, FRAMEWORK=0.1 (bukan ukuran fungsional klien — lihat readiness.functional) */
     var readinessScore = 0, readinessN = 0;
     rows.forEach(function (r) {
       if (!r.loaded) return;
@@ -21351,6 +21375,17 @@ html body #instruments {
       readinessScore += r.tier === 'LIVE' ? 1 : (r.tier === 'PARTIAL' ? 0.45 : 0.1);
     });
     var readinessPct = readinessN ? Math.round((readinessScore / readinessN) * 100) : 0;
+    /* Sumbu FUNGSIONAL klien (terukur): termuat + checksum OK + self-test (bila sudah dijalankan) tidak gagal.
+       Dilaporkan TERPISAH dari kesiapan produksi agar satu angka tidak menggeser yang lain. */
+    var fLoaded = 0, fOk = 0, fTested = 0, fPassed = 0, fFailed = [];
+    rows.forEach(function (r) {
+      if (!r.loaded) return;
+      fLoaded++;
+      var t = testCache[r.id], failed = false;
+      if (t && t.ok !== null && t.ok !== undefined) { fTested++; if (t.ok) fPassed++; else { failed = true; fFailed.push(r.id); } }
+      if (r.status === 'OK' && !failed) fOk++;
+    });
+    var functionalPct = fLoaded ? Math.round((fOk / fLoaded) * 100) : 0;
     return {
       integrity: level, ok: level === 'VERIFIED', reasons: reasons,
       evidence: { modules: rows.length, required: req.length, withChecksumOK: rows.filter(function (r) { return r.checksum.status === 'OK'; }).length,
@@ -21358,10 +21393,13 @@ html body #instruments {
                   manifest: !!manifest() },
       readiness: {
         pct: readinessPct,
+        productionPct: readinessPct,
+        functional: { pct: functionalPct, ok: fOk, loaded: fLoaded, tested: fTested, passed: fPassed, failed: fFailed,
+          note: 'Fungsional klien = modul termuat + checksum cocok + self-test (bila sudah dijalankan) tidak gagal. Ini BUKAN kesiapan produksi/OTF.' },
         live: live.map(function (r) { return r.id; }),
         partial: partial.map(function (r) { return r.id; }),
         framework: framework.map(function (r) { return r.id; }),
-        note: 'LIVE=kapabilitas nyata klien; PARTIAL=celah produksi (tanpa node/pen-test/data hidup); FRAMEWORK=kerangka saja. Jangan samakan self-test lulus dengan siap OTF/produksi.'
+        note: 'pct/productionPct = kesiapan PRODUKSI (LIVE=kapabilitas nyata klien; PARTIAL=celah produksi tanpa node/pen-test/data hidup; FRAMEWORK=kerangka saja). Kesiapan FUNGSIONAL klien ada di field functional — laporkan keduanya. Jangan samakan self-test lulus dengan siap OTF/produksi.'
       },
       note: 'Integritas = fingerprint/checksum saja. Kesiapan operasional = field readiness (hasil audit dewan). Bukan proof of origin tanpa tanda tangan + kunci pin.'
     };
@@ -21510,5 +21548,13 @@ html body #instruments {
 
 </script>
 
+<script id="nx-functional-evidence">
+/* Aditif: jalankan self-test modul SEKALI saat idle agar sumbu "fungsional klien" di NexusIntegrity.verdict() berbasis bukti. Tidak mengubah modul mana pun. */
+(function () {
+  var done = false;
+  function go() { if (done) return; done = true; try { var I = window.NexusIntegrity; if (I && typeof I.runModuleTests === 'function') { var p = I.runModuleTests(); if (p && p.catch) p.catch(function () {}); } } catch (e) {} }
+  setTimeout(function () { try { if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 15000 }); else go(); } catch (e) { go(); } }, 25000);
+})();
+</script>
 </body>
 </html>

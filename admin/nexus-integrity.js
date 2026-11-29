@@ -586,7 +586,7 @@
     lbc:    function () { return Promise.resolve(root.NexusLBC.selfTest()).then(function (r) { return { ok: !!r.ok, detail: r.results.filter(function (x) { return x.ok; }).length + '/' + r.results.length }; }); },
     eadi:   function () { var r = root.NexusEADI.selfTest(); return Promise.resolve({ ok: !!r.ok, detail: r.results.filter(function (x) { return x.ok; }).length + '/' + r.results.length }); },
     aku:    function () { return Promise.resolve(root.NexusAku.selfTest()).then(function (r) { return { ok: r.pass === r.total, detail: r.score }; }); },
-    pharma: function () { var r = root.NexusPharma.selfTest(false); return Promise.resolve({ ok: r.pass === r.total, detail: r.pass + '/' + r.total }); }
+    pharma: function () { var r = root.NexusPharma.selfTest(false); var n = (r.passed != null ? r.passed : r.pass); /* FIX: selfTest Pharma mengembalikan {ok, passed, total} — bukan 'pass' */ return Promise.resolve({ ok: r.ok === true && n === r.total, detail: n + '/' + r.total }); }
   };
   function runModuleTests(ids) {
     ids = ids || REG.filter(function (m) { return m.test; }).map(function (m) { return m.id; });
@@ -613,7 +613,7 @@
     var live = rows.filter(function (r) { return r.loaded && r.tier === 'LIVE'; });
     var partial = rows.filter(function (r) { return r.loaded && r.tier === 'PARTIAL'; });
     var framework = rows.filter(function (r) { return r.loaded && r.tier === 'FRAMEWORK'; });
-    /* Skor kesiapan operasional kasar: LIVE=1, PARTIAL=0.45, FRAMEWORK=0.1 (selaras audit dewan ~22%) */
+    /* Skor kesiapan PRODUKSI kasar: LIVE=1, PARTIAL=0.45, FRAMEWORK=0.1 (bukan ukuran fungsional klien — lihat readiness.functional) */
     var readinessScore = 0, readinessN = 0;
     rows.forEach(function (r) {
       if (!r.loaded) return;
@@ -621,6 +621,17 @@
       readinessScore += r.tier === 'LIVE' ? 1 : (r.tier === 'PARTIAL' ? 0.45 : 0.1);
     });
     var readinessPct = readinessN ? Math.round((readinessScore / readinessN) * 100) : 0;
+    /* Sumbu FUNGSIONAL klien (terukur): termuat + checksum OK + self-test (bila sudah dijalankan) tidak gagal.
+       Dilaporkan TERPISAH dari kesiapan produksi agar satu angka tidak menggeser yang lain. */
+    var fLoaded = 0, fOk = 0, fTested = 0, fPassed = 0, fFailed = [];
+    rows.forEach(function (r) {
+      if (!r.loaded) return;
+      fLoaded++;
+      var t = testCache[r.id], failed = false;
+      if (t && t.ok !== null && t.ok !== undefined) { fTested++; if (t.ok) fPassed++; else { failed = true; fFailed.push(r.id); } }
+      if (r.status === 'OK' && !failed) fOk++;
+    });
+    var functionalPct = fLoaded ? Math.round((fOk / fLoaded) * 100) : 0;
     return {
       integrity: level, ok: level === 'VERIFIED', reasons: reasons,
       evidence: { modules: rows.length, required: req.length, withChecksumOK: rows.filter(function (r) { return r.checksum.status === 'OK'; }).length,
@@ -628,10 +639,13 @@
                   manifest: !!manifest() },
       readiness: {
         pct: readinessPct,
+        productionPct: readinessPct,
+        functional: { pct: functionalPct, ok: fOk, loaded: fLoaded, tested: fTested, passed: fPassed, failed: fFailed,
+          note: 'Fungsional klien = modul termuat + checksum cocok + self-test (bila sudah dijalankan) tidak gagal. Ini BUKAN kesiapan produksi/OTF.' },
         live: live.map(function (r) { return r.id; }),
         partial: partial.map(function (r) { return r.id; }),
         framework: framework.map(function (r) { return r.id; }),
-        note: 'LIVE=kapabilitas nyata klien; PARTIAL=celah produksi (tanpa node/pen-test/data hidup); FRAMEWORK=kerangka saja. Jangan samakan self-test lulus dengan siap OTF/produksi.'
+        note: 'pct/productionPct = kesiapan PRODUKSI (LIVE=kapabilitas nyata klien; PARTIAL=celah produksi tanpa node/pen-test/data hidup; FRAMEWORK=kerangka saja). Kesiapan FUNGSIONAL klien ada di field functional — laporkan keduanya. Jangan samakan self-test lulus dengan siap OTF/produksi.'
       },
       note: 'Integritas = fingerprint/checksum saja. Kesiapan operasional = field readiness (hasil audit dewan). Bukan proof of origin tanpa tanda tangan + kunci pin.'
     };
