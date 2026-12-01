@@ -21958,6 +21958,17 @@ html body #instruments {
     return s;
   }
 
+  
+  function keyToHex(key, L) {
+    if (typeof key === 'string' && /^[0-9a-f]+$/i.test(key) && key.length > 0) return key.toLowerCase();
+    var raw = typeof key === 'string' ? key : JSON.stringify(key);
+    if (L && typeof L.sha256Hex === 'function') return L.sha256Hex(raw);
+    // fallback minimal
+    var s = 0, i, str = String(raw);
+    for (i = 0; i < str.length; i++) s = ((s << 5) - s + str.charCodeAt(i)) | 0;
+    return ('00000000' + (s >>> 0).toString(16)).slice(-8) + ('00000000' + str.length.toString(16)).slice(-8);
+  }
+
   function hexToBytes(hex) {
     hex = String(hex).replace(/^0x/i, '');
     if (hex.length % 2) hex = '0' + hex;
@@ -22025,14 +22036,22 @@ html body #instruments {
 
     LocalVaultNode.prototype.put = async function (key, value) {
       if (!this._ready) await this.open();
-      var valBytes = typeof value === 'string' ? new TextEncoder().encode(value) : value;
-      this.trie.putSync(key, valBytes);
+      var L = root.NexusLBC;
+      var hexKey = keyToHex(key, L);
+      var valBytes;
+      if (typeof value === 'string') valBytes = new TextEncoder().encode(value);
+      else if (value instanceof Uint8Array) valBytes = value;
+      else if (value instanceof ArrayBuffer) valBytes = new Uint8Array(value);
+      else if (Array.isArray(value)) valBytes = Uint8Array.from(value);
+      else valBytes = new TextEncoder().encode(JSON.stringify(value));
+      this.trie.putSync(hexKey, valBytes);
       var seq = this.chain.length;
       var prev = seq ? this.chain[seq - 1].hash : (new Array(65).join('0'));
       var body = {
         seq: seq,
         ts: Date.now(),
         key: String(key),
+        hexKey: hexKey,
         root: this.trie.rootHashHex,
         prev: prev
       };
@@ -22052,9 +22071,17 @@ html body #instruments {
 
     LocalVaultNode.prototype.get = async function (key) {
       if (!this._ready) await this.open();
-      var v = this.trie.get(key);
+      var L = root.NexusLBC;
+      var hexKey = keyToHex(key, L);
+      var v = this.trie.get(hexKey);
       if (!v) return null;
-      try { return new TextDecoder().decode(v); } catch (e) { return v; }
+      try {
+        var s = new TextDecoder().decode(v);
+        if (s.charAt(0) === '{' || s.charAt(0) === '[') {
+          try { return JSON.parse(s); } catch (e2) { return s; }
+        }
+        return s;
+      } catch (e) { return v; }
     };
 
     LocalVaultNode.prototype.commit = async function () {
@@ -22069,6 +22096,7 @@ html body #instruments {
         var b = this.chain[i];
         if (b.prev !== prev) return { ok: false, at: i, reason: 'prev mismatch' };
         var body = { seq: b.seq, ts: b.ts, key: b.key, root: b.root, prev: b.prev };
+        if (b.hexKey !== undefined) body.hexKey = b.hexKey;
         var msg = L.canonicalJSON ? L.canonicalJSON(body) : JSON.stringify(body);
         if (!L.schnorrVerify(b.sig, msg, this.kp.publicKey)) return { ok: false, at: i, reason: 'bad sig' };
         prev = b.hash;
