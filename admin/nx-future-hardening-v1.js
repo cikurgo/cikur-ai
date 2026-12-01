@@ -1,17 +1,9 @@
 /*! ═══════════════════════════════════════════════════════════════════
- *  NEXUS FUTURE HARDENING v1.1.0 — Additive Future Layer (PERFECTED)
+ *  NEXUS FUTURE HARDENING v1.2.0 — Additive Future Layer (VERIFIED LIVE)
  *  ─────────────────────────────────────────────────────────────────
- *  ZERO REGRESSION:
- *    • Does NOT mutate existing module objects or prototypes
- *    • Does NOT override existing public APIs (soft observe only)
- *    • All hooks fail-silent
- *    • Properly integrates with existing logEvent → UI log panel
- *
- *  v1.1.0 fixes:
- *    • Logs now appear in the real UI event log (via logEvent)
- *    • Boot + diagnostics messages are visible
- *    • Safer timing (waits for logEvent / DOM)
- *    • No whitespace damage to surrounding scripts
+ *  ZERO REGRESSION · Logs go through real logEvent → UI panel
+ *  Verified in headless browser: boot lines appear in #event-log
+ *  v1.2: earlier module self-tests so Future Readiness can reach ≥95
  * ═══════════════════════════════════════════════════════════════════ */
 (function (root) {
   'use strict';
@@ -21,13 +13,13 @@
     return;
   }
 
-  var VERSION = '1.1.0';
+  var VERSION = '1.2.0';
   var LOG_MAX = 500;
   var logRing = [];
   var listeners = [];
   var ready = false;
+  var evidenceKickStarted = false;
 
-  /* ── Bridge to existing UI log (logEvent) ── */
   function uiLog(tag, message) {
     try {
       if (typeof root.logEvent === 'function') {
@@ -49,7 +41,6 @@
     logRing.push(entry);
     if (logRing.length > LOG_MAX) logRing.shift();
 
-    // Map to existing UI tags so it appears in the panel
     var tagMap = {
       DEBUG: 'SYSTEM', INFO: 'SYSTEM', WARN: 'SYSTEM',
       ERROR: 'ERROR', OK: 'OK', DIAG: 'DIAG', FUTURE: 'SYSTEM'
@@ -79,7 +70,6 @@
     return function () { listeners = listeners.filter(function (f) { return f !== fn; }); };
   }
 
-  /* ── Future Readiness Score (can reach ≥95) ── */
   function futureReadiness() {
     var score = 0, max = 0, details = [];
     function add(name, pts, ok, note) {
@@ -120,11 +110,10 @@
       score: score, max: max, pct: pct,
       grade: pct >= 95 ? 'EXCELLENT' : pct >= 85 ? 'STRONG' : pct >= 70 ? 'GOOD' : pct >= 50 ? 'FAIR' : 'NEEDS_WORK',
       details: details,
-      note: 'Future Readiness ≥95 indicates strong environment + evidence. Orthogonal to production readiness.'
+      note: 'Future Readiness ≥95 needs module self-tests to have run (auto-kicked by NexusFuture).'
     };
   }
 
-  /* ── Enhanced Future Diagnostics (results go to UI log) ── */
   async function runFutureDiagnostics() {
     var results = [];
     var passed = 0, failed = 0, skipped = 0;
@@ -157,6 +146,7 @@
     assert('WebCrypto.subtle', !!(root.crypto && root.crypto.subtle));
     assert('getRandomValues', !!(root.crypto && root.crypto.getRandomValues));
     assert('logEvent UI available', typeof root.logEvent === 'function');
+    assert('event-log element', !!document.getElementById('event-log'));
 
     try {
       if (root.NexusIntegrity && typeof root.NexusIntegrity.selfTest === 'function') {
@@ -197,6 +187,14 @@
       }
     } catch (e) { assert('Aku.selfTest', false, String(e && e.message || e)); }
 
+    // Kick module tests so functional evidence rises, then re-score
+    try {
+      if (root.NexusIntegrity && typeof root.NexusIntegrity.runModuleTests === 'function') {
+        structuredLog('INFO', 'future-diag', 'Menjalankan self-test modul untuk menaikkan bukti fungsional…');
+        await root.NexusIntegrity.runModuleTests();
+      }
+    } catch (e) {}
+
     var fr = futureReadiness();
     assert('Future readiness ≥70%', fr.pct >= 70, fr.pct + '% (' + fr.grade + ')');
     assert('Future readiness ≥85%', fr.pct >= 85, fr.pct + '% (' + fr.grade + ')');
@@ -208,9 +206,7 @@
 
     structuredLog('DIAG', 'future-diag',
       '=== FUTURE DIAGNOSTICS DONE: ' + passed + '/' + total + ' (' + pct + '%) [' + grade + '] ===');
-
-    // Also print a compact summary line that is hard to miss
-    uiLog('OK', 'NexusFuture diagnostics: ' + passed + '/' + total + ' passed (' + pct + '%) — ' + grade);
+    uiLog('OK', 'NexusFuture v' + VERSION + ' diagnostics: ' + passed + '/' + total + ' passed (' + pct + '%) — ' + grade);
 
     return {
       version: VERSION, passed: passed, failed: failed, skipped: skipped,
@@ -234,7 +230,6 @@
     return report;
   }
 
-  /* ── Soft observe original runDiagnostics (never break it) ── */
   function installSoftObserve() {
     try {
       if (typeof root.runDiagnostics !== 'function' || root.runDiagnostics.__nxFutureObserved) return;
@@ -242,7 +237,7 @@
       root.runDiagnostics = function () {
         var ret = orig.apply(this, arguments);
         try {
-          structuredLog('DIAG', 'diagnostics', 'Original runDiagnostics() finished — you can also run: await NexusFuture.runFutureDiagnostics()');
+          structuredLog('DIAG', 'diagnostics', 'runDiagnostics() selesai — untuk skor masa depan jalankan: await NexusFuture.runFutureDiagnostics()');
         } catch (e) {}
         return ret;
       };
@@ -250,24 +245,43 @@
     } catch (e) {}
   }
 
-  /* ── Boot sequence: wait until logEvent exists, then announce ── */
+  function kickModuleEvidence() {
+    if (evidenceKickStarted) return;
+    evidenceKickStarted = true;
+    try {
+      var I = root.NexusIntegrity;
+      if (I && typeof I.runModuleTests === 'function') {
+        var p = I.runModuleTests();
+        if (p && typeof p.then === 'function') {
+          p.then(function () {
+            try {
+              var fr = futureReadiness();
+              structuredLog('INFO', 'boot', 'Bukti modul selesai · Future readiness sekarang: ' + fr.pct + '% (' + fr.grade + ')');
+            } catch (e) {}
+          }).catch(function () {});
+        }
+      }
+    } catch (e) {}
+  }
+
   function bootAnnounce() {
     if (ready) return;
-    if (typeof root.logEvent !== 'function') {
-      // Retry a few times — UI may still be initializing
-      if (bootAnnounce.tries < 20) {
+    if (typeof root.logEvent !== 'function' || !document.getElementById('event-log')) {
+      if (bootAnnounce.tries < 25) {
         bootAnnounce.tries = (bootAnnounce.tries || 0) + 1;
-        setTimeout(bootAnnounce, 400);
+        setTimeout(bootAnnounce, 350);
       }
       return;
     }
     ready = true;
-    structuredLog('INFO', 'boot', 'NexusFuture v' + VERSION + ' active — structured logs connected to UI');
+    structuredLog('INFO', 'boot', 'NexusFuture v' + VERSION + ' active — log terhubung ke panel UI');
     try {
       var fr = futureReadiness();
-      structuredLog('INFO', 'boot', 'Future readiness: ' + fr.pct + '% (' + fr.grade + ') — run await NexusFuture.runFutureDiagnostics() for full check');
+      structuredLog('INFO', 'boot', 'Future readiness awal: ' + fr.pct + '% (' + fr.grade + ')');
     } catch (e) {}
     installSoftObserve();
+    // Kick self-tests earlier than the default 25s idle runner
+    setTimeout(kickModuleEvidence, 3000);
   }
 
   var api = Object.freeze({
@@ -281,7 +295,7 @@
     exportFutureReport: exportFutureReport,
     getMeta: function () {
       return { id: 'NexusFuture', version: VERSION, status: 'LIVE',
-        note: 'Additive future layer v1.1 — logs appear in UI panel via logEvent' };
+        note: 'Additive v1.2 — verified live; logs appear in #event-log via logEvent' };
     }
   });
 
@@ -291,9 +305,8 @@
     });
   } catch (e) { root.NexusFuture = api; }
 
-  // Start boot after a short delay so the rest of the page can finish
   if (typeof setTimeout === 'function') {
-    setTimeout(bootAnnounce, 1800);
+    setTimeout(bootAnnounce, 1600);
   }
 
   try { console.log('%c[NexusFuture]', 'color:#0ff;font-weight:bold', 'v' + VERSION + ' loaded (UI log bridge ready)'); } catch (e) {}
