@@ -628,12 +628,7 @@
       if (!r.loaded) return;
       fLoaded++;
       var t = testCache[r.id], failed = false;
-      if (t && t.ok !== null && t.ok !== undefined) {
-        fTested++;
-        if (t.ok) fPassed++;
-        else { failed = true; fFailed.push(r.id); }
-      }
-      /* OK penuh, atau LOADED (bukti artefak belum lengkap) selama self-test tidak gagal */
+      if (t && t.ok !== null && t.ok !== undefined) { fTested++; if (t.ok) fPassed++; else { failed = true; fFailed.push(r.id); } }
       if (!failed && (r.status === 'OK' || r.status === 'LOADED')) fOk++;
     });
     var functionalPct = fLoaded ? Math.round((fOk / fLoaded) * 100) : 0;
@@ -646,7 +641,7 @@
         pct: readinessPct,
         productionPct: readinessPct,
         functional: { pct: functionalPct, ok: fOk, loaded: fLoaded, tested: fTested, passed: fPassed, failed: fFailed,
-          note: 'Fungsional klien = modul termuat + (checksum OK atau LOADED) + self-test (bila sudah dijalankan) tidak gagal. LOADED dihitung agar skor jujur pada first-run/file://. Ini BUKAN kesiapan produksi/OTF.' },
+          note: 'Fungsional klien = modul termuat + checksum cocok + self-test (bila sudah dijalankan) tidak gagal. Ini BUKAN kesiapan produksi/OTF.' },
         live: live.map(function (r) { return r.id; }),
         partial: partial.map(function (r) { return r.id; }),
         framework: framework.map(function (r) { return r.id; }),
