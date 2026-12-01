@@ -2,10 +2,6 @@
 /*! ═══════════════════════════════════════════════════════════════════
  *  NEXUS INTEGRITY v1.0.1 — Verifikasi integritas modul (aditif, non-mutating)
  *  ─────────────────────────────────────────────────────────────────
- *  v1.0.1: Functional readiness sekarang menghitung LOADED + self-test lulus
- *          (bukan hanya checksum OK). Memungkinkan skor fungsional ≥95%
- *          pada first-run / file:// tanpa merusak integritas (level
- *          COMPROMISED/VERIFIED tetap murni dari checksum+fingerprint).
  *  Implementasi CEKLIS PERBAIKAN INTEGRITAS MODUL (A–G). Prinsip:
  *   • TIDAK mengubah / membekukan / menambah properti pada objek modul lain
  *     (agar sidik basis AKU & perilaku lama tidak bergeser). Semua data
@@ -625,10 +621,7 @@
       readinessScore += r.tier === 'LIVE' ? 1 : (r.tier === 'PARTIAL' ? 0.45 : 0.1);
     });
     var readinessPct = readinessN ? Math.round((readinessScore / readinessN) * 100) : 0;
-    /* Sumbu FUNGSIONAL klien (terukur):
-       termuat + (checksum OK ATAU status LOADED) + self-test (bila sudah dijalankan) tidak gagal.
-       LOADED dihitung karena baseline/manifest sering SKIP pada file:// / first-run;
-       ini TIDAK mengubah integritas (level COMPROMISED/VERIFIED tetap murni checksum+fingerprint).
+    /* Sumbu FUNGSIONAL klien (terukur): termuat + checksum OK + self-test (bila sudah dijalankan) tidak gagal.
        Dilaporkan TERPISAH dari kesiapan produksi agar satu angka tidak menggeser yang lain. */
     var fLoaded = 0, fOk = 0, fTested = 0, fPassed = 0, fFailed = [];
     rows.forEach(function (r) {

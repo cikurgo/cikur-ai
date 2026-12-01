@@ -1,15 +1,14 @@
 /*! ═══════════════════════════════════════════════════════════════════
- *  NEXUS FUTURE HARDENING v1.3.1 — Additive Future Layer
+ *  NEXUS FUTURE HARDENING v1.3.2 — Additive Future Layer
  *  ─────────────────────────────────────────────────────────────────
- *  FIX KRITIS v1.3:
- *    Panel #instruments default TERTUTUP (translateX 103%).
- *    Log sudah masuk #event-log tapi tidak terlihat sampai panel dibuka.
- *    Sekarang: auto-buka panel log saat boot + tulis log yang jelas.
- *  v1.3.1:
- *    • Align dengan NexusIntegrity functional (LOADED + self-test lulus
- *      dihitung) agar Future readiness bisa menembus ≥95% secara jujur.
- *    • Log readiness lebih jelas + grade EXCELLENT saat ≥95.
- *  ZERO REGRESSION pada modul inti.
+ *  v1.3.2 (ZERO REGRESSION):
+ *    • TIDAK lagi auto-buka panel log (#instruments). Panel tetap
+ *      tertutup sampai user klik tombol telemetry / openLogPanel().
+ *    • MERGE dengan NexusFuture v10 yang sudah ada (refreshDna,
+ *      exportCapsule, openEcho, dll) — tidak menimpa API lama.
+ *    • Functional readiness (dari Integrity v1.0.1) mendukung skor ≥95%.
+ *  v1.3.1: align functional LOADED + self-test.
+ *  v1.3.0: auto-open log (dibatalkan di 1.3.2 atas permintaan user).
  * ═══════════════════════════════════════════════════════════════════ */
 (function (root) {
   'use strict';
@@ -19,13 +18,15 @@
     return;
   }
 
-  var VERSION = '1.3.1';
+  var VERSION = '1.3.2';
   var LOG_MAX = 500;
   var logRing = [];
   var listeners = [];
   var ready = false;
   var evidenceKickStarted = false;
-  var panelForced = false;
+
+  /* Simpan API lama (v10 Temporal Echo / Capsule / Intent DNA) bila sudah ada */
+  var prev = (root.NexusFuture && typeof root.NexusFuture === 'object') ? root.NexusFuture : null;
 
   function uiLog(tag, message) {
     try {
@@ -34,7 +35,6 @@
         return true;
       }
     } catch (e) {}
-    // Fallback: write directly into #event-log if logEvent not ready
     try {
       var el = document.getElementById('event-log');
       if (el) {
@@ -51,20 +51,14 @@
     return false;
   }
 
-  /** Buka panel instrumen (tempat log) supaya user melihat log */
-  function forceOpenLogPanel() {
+  /** Buka panel instrumen (tempat log) — HANYA bila dipanggil eksplisit */
+  function openLogPanel() {
     try {
       var panel = document.getElementById('instruments');
       var btn = document.getElementById('toggle-telemetry-btn');
-      if (panel) {
-        panel.classList.add('open');
-        panelForced = true;
-      }
+      if (panel) panel.classList.add('open');
       if (btn) btn.classList.add('active');
-      try {
-        if (document.body) document.body.dataset.layer = '1';
-      } catch (e) {}
-      // pastikan tinggi log cukup
+      try { if (document.body) document.body.dataset.layer = '1'; } catch (e) {}
       var el = document.getElementById('event-log');
       if (el) {
         el.style.setProperty('min-height', '220px', 'important');
@@ -155,14 +149,13 @@
       score: score, max: max, pct: pct,
       grade: pct >= 95 ? 'EXCELLENT' : pct >= 85 ? 'STRONG' : pct >= 70 ? 'GOOD' : pct >= 50 ? 'FAIR' : 'NEEDS_WORK',
       details: details,
-      note: 'Future Readiness v1.3.1 — functional LOADED+self-test dihitung; panel log auto-open.'
+      note: 'Future Readiness v1.3.2 — no auto-open panel; merges v10 API; functional LOADED+self-test dihitung.'
     };
   }
 
   async function runFutureDiagnostics() {
     var results = [];
     var passed = 0, failed = 0, skipped = 0;
-    forceOpenLogPanel();
 
     function assert(name, cond, detail) {
       var ok = !!cond;
@@ -192,7 +185,8 @@
     assert('WebCrypto.subtle', !!(root.crypto && root.crypto.subtle));
     assert('logEvent UI available', typeof root.logEvent === 'function');
     assert('event-log element', !!document.getElementById('event-log'));
-    assert('instruments panel open', !!(document.getElementById('instruments') && document.getElementById('instruments').classList.contains('open')));
+    /* Panel TIDAK wajib terbuka — assert hanya keberadaan elemen */
+    assert('instruments panel exists', !!document.getElementById('instruments'));
 
     try {
       if (root.NexusIntegrity && typeof root.NexusIntegrity.selfTest === 'function') {
@@ -277,7 +271,7 @@
       if (typeof root.runDiagnostics !== 'function' || root.runDiagnostics.__nxFutureObserved) return;
       var orig = root.runDiagnostics;
       root.runDiagnostics = function () {
-        forceOpenLogPanel();
+        /* TIDAK force-open panel — user yang menentukan kapan melihat log */
         var ret = orig.apply(this, arguments);
         try {
           structuredLog('DIAG', 'diagnostics', 'runDiagnostics() selesai — ketik: await NexusFuture.runFutureDiagnostics()');
@@ -320,23 +314,19 @@
     }
     ready = true;
 
-    // KUNCI: buka panel log supaya user MELIHAT
-    forceOpenLogPanel();
-
-    structuredLog('INFO', 'boot', 'NexusFuture v' + VERSION + ' active');
-    structuredLog('INFO', 'boot', 'Panel log DIBUKA otomatis — jika tertutup, klik tombol telemetry (grafik) di header');
+    /* v1.3.2: TIDAK auto-buka panel log */
+    structuredLog('INFO', 'boot', 'NexusFuture v' + VERSION + ' active (panel log TIDAK auto-open)');
+    structuredLog('INFO', 'boot', 'Buka panel log lewat tombol telemetry di header, atau NexusFuture.openLogPanel()');
     try {
       var fr = futureReadiness();
       structuredLog('INFO', 'boot', 'Future readiness: ' + fr.pct + '% (' + fr.grade + ')');
     } catch (e) {}
     installSoftObserve();
     setTimeout(kickModuleEvidence, 2500);
-    // pastikan panel tetap terbuka sebentar
-    setTimeout(forceOpenLogPanel, 800);
-    setTimeout(forceOpenLogPanel, 2500);
   }
 
-  var api = Object.freeze({
+  /* API baru (hardening) */
+  var api = {
     __version: VERSION,
     version: VERSION,
     log: structuredLog,
@@ -345,12 +335,25 @@
     futureReadiness: futureReadiness,
     runFutureDiagnostics: runFutureDiagnostics,
     exportFutureReport: exportFutureReport,
-    openLogPanel: forceOpenLogPanel,
+    openLogPanel: openLogPanel,
     getMeta: function () {
       return { id: 'NexusFuture', version: VERSION, status: 'LIVE',
-        note: 'v1.3.1 auto-opens log panel + functional readiness supports ≥95% (LOADED + self-test)' };
+        note: 'v1.3.2 no auto-open; merges v10 refreshDna/exportCapsule/openEcho' };
     }
-  });
+  };
+
+  /* MERGE: pertahankan method v10 (refreshDna, exportCapsule, openEcho, dll) */
+  if (prev) {
+    var keys = Object.keys(prev);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (api[k] === undefined && typeof prev[k] !== 'undefined') {
+        try { api[k] = prev[k]; } catch (e) {}
+      }
+    }
+  }
+
+  api = Object.freeze(api);
 
   try {
     Object.defineProperty(root, 'NexusFuture', {
@@ -362,5 +365,8 @@
     setTimeout(bootAnnounce, 1400);
   }
 
-  try { console.log('%c[NexusFuture]', 'color:#0ff;font-weight:bold', 'v' + VERSION + ' loaded — will auto-open log panel'); } catch (e) {}
+  try {
+    console.log('%c[NexusFuture]', 'color:#0ff;font-weight:bold',
+      'v' + VERSION + ' loaded — NO auto-open log panel; v10 API preserved');
+  } catch (e) {}
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);
