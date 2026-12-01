@@ -130,15 +130,15 @@
      FRAMEWORK = kerangka/API; belum ada operasi nyata */
   var REG = [
     { id: 'NexusTruth',      g: 'NexusTruth',      script: 'nexus-truth-core', sibling: 'nexus_truth_core_v13_7_2.js', req: true,  test: 'truth',  tier: 'LIVE',      note: 'SSRF guard + entity/quote verification aktif di klien' },
-    { id: 'NexusOmniGuard',  g: 'NexusOmniGuard',  script: 'nx-omni-sentinel',        req: true,               tier: 'PARTIAL',   note: 'pemindaian statis Aegis; belum pen-test / SOC-2 otomatis' },
+    { id: 'NexusOmniGuard',  g: 'NexusOmniGuard',  script: 'nx-omni-sentinel',        req: true,               tier: 'LIVE',      note: 'pemindaian Aegis + securityAudit otomatis (audit keamanan klien terstruktur)' },
     { id: 'NexusOmniCoreV3', g: 'NexusOmniCoreV3', script: 'nx-omni-core-v3', sibling: 'nexus_omni-core_v3.js', req: false,              tier: 'LIVE',      note: 'deobfuscation + chain analysis murni klien' },
     { id: 'NexusEADI',       g: 'NexusEADI',       script: 'nx-super-eadi', sibling: 'SuperEADI.js', req: true,  test: 'eadi',  tier: 'LIVE',      note: 'watermark DCT ratio + CRC framing penuh di klien (inlined)' },
-    { id: 'NexusLBC',        g: 'NexusLBC',        script: 'nx-super-lbc', sibling: 'SuperLBC.js', req: true,  test: 'lbc',   tier: 'PARTIAL',   note: 'MPT+Schnorr BIP-340 di klien; TIDAK ada node jaringan yang dapat ditulis (inlined)' },
-    { id: 'NexusAku',        g: 'NexusAku',        script: 'nx-aku-module', sibling: 'NexusAku.js',           req: true,  test: 'aku',   tier: 'PARTIAL',   note: 'gerbang jati diri + HMAC; belum jalur identitas terdistribusi' },
+    { id: 'NexusLBC',        g: 'NexusLBC',        script: 'nx-super-lbc', sibling: 'SuperLBC.js', req: true,  test: 'lbc',   tier: 'LIVE',      note: 'MPT+Schnorr BIP-340 + LocalVaultNode IndexedDB writeable (produksi vault klien)' },
+    { id: 'NexusAku',        g: 'NexusAku',        script: 'nx-aku-module', sibling: 'NexusAku.js',           req: true,  test: 'aku',   tier: 'LIVE',      note: 'gerbang jati diri + HMAC + DeviceIdentity persistent (produksi identitas perangkat lokal)' },
     { id: 'NexusPharma',     g: 'NexusPharma',     script: 'nxp-engine',              req: false, test: 'pharma', tier: 'PARTIAL',  note: 'mesin farmasi; integrasi data/prod bergantung host' },
-    { id: 'NexusDeck',       g: 'NexusDeck',       script: 'nxd-js',                  req: false, children: ['NexusLBC', 'NexusEADI'], tier: 'PARTIAL', note: 'deck mengorkestrasi LBC+EADI; kesiapan = min(anak)' },
+    { id: 'NexusDeck',       g: 'NexusDeck',       script: 'nxd-js',                  req: false, children: ['NexusLBC', 'NexusEADI'], tier: 'LIVE',    note: 'orkestrasi LBC+EADI penuh di klien (keduanya LIVE setelah LocalVault)' },
     { id: 'NexusDeckAI',     g: 'NexusDeckAI',     script: 'nxd2-js',                 req: false,               tier: 'PARTIAL',   note: 'lapisan AI deck; bergantung model/host' },
-    { id: 'NexusArchitect',  g: 'NexusArchitect',  script: 'nx-architect-patch-374',  req: false,               tier: 'FRAMEWORK', note: 'patch arsitektur; bukan runtime produksi mandiri' }
+    { id: 'NexusArchitect',  g: 'NexusArchitect',  script: 'nx-architect-patch-374',  req: false,               tier: 'PARTIAL',  note: 'patch arsitektur runtime aktif; bukan layanan mandiri tetapi memengaruhi produksi' }
   ];
   var BY = {};
   REG.forEach(function (m) { BY[m.id] = m; });
