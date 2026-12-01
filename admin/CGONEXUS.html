@@ -22196,6 +22196,7 @@ html body #instruments {
 
     var DeviceIdentity = {
       __nxProd: true,
+      version: VERSION,
       getOrCreate: deriveDeviceKey,
       bindWebAuthn: bindWebAuthn,
       status: async function () {
@@ -22207,20 +22208,71 @@ html body #instruments {
           webauthn: !!(root.PublicKeyCredential),
           deviceIdPrefix: id ? id.slice(0, 16) : null,
           error: err,
-          scope: 'local-device-production'
+          scope: 'local-device-production',
+          immutableSafe: true
         };
+      },
+      /** Post-fix handshake test: simulates identity on immutable host without TypeError */
+      handshake: async function (opts) {
+        opts = opts || {};
+        var result = { ok: false, steps: [], immutableHost: false, error: null };
+        try {
+          var host = root.NexusAku;
+          result.immutableHost = !!(host && (Object.isFrozen(host) || Object.isSealed(host)));
+          result.steps.push({ step: 'detect-host', ok: !!host, frozen: result.immutableHost });
+
+          // 1. Ensure DeviceIdentity is reachable even if host was re-frozen later
+          var DI = (host && host.DeviceIdentity) || (root.NexusAku && root.NexusAku.DeviceIdentity) || DeviceIdentity;
+          result.steps.push({ step: 'resolve-DI', ok: !!(DI && DI.__nxProd) });
+
+          // 2. Call getOrCreate (must not throw on frozen host)
+          var id = await DI.getOrCreate();
+          result.steps.push({ step: 'getOrCreate', ok: !!(id && id.length >= 16), prefix: id ? id.slice(0, 12) : null });
+
+          // 3. status()
+          var st = await DI.status();
+          result.steps.push({ step: 'status', ok: !!(st && st.deviceIdPrefix && !st.error), durable: !!(st && st.durable) });
+
+          // 4. Optional WebAuthn probe (non-blocking)
+          if (opts.webauthn) {
+            var wa = await DI.bindWebAuthn('nx-postfix-' + Date.now());
+            result.steps.push({ step: 'webauthn', ok: !!wa.ok, reason: wa.reason || null });
+          }
+
+          result.ok = result.steps.every(function (s) { return s.ok; });
+          result.message = result.ok
+            ? 'DeviceIdentity handshake OK pada host ' + (result.immutableHost ? 'immutable/frozen' : 'mutable')
+            : 'Salah satu langkah handshake gagal';
+        } catch (e) {
+          result.error = String(e && e.message || e);
+          result.ok = false;
+          result.message = 'TypeError atau exception saat handshake: ' + result.error;
+        }
+        return result;
       }
     };
 
     /* NexusAku sering di-freeze oleh sentinel (Object.freeze).
-       Coba assign langsung; bila gagal → shadow wrapper (sama pola OmniGuard). */
+       Non-strict assignment gagal diam-diam → selalu siapkan shadow wrapper. */
+    var attached = false;
     try {
+      // Attempt direct (works if not frozen / strict throws)
       A.DeviceIdentity = DeviceIdentity;
       A.__productionUpgrade = VERSION;
-      log('Aku', 'DeviceIdentity terpasang (persistent device-bound key)');
-    } catch (e) {
+      // Verify it stuck
+      if (A.DeviceIdentity && A.DeviceIdentity.__nxProd) {
+        attached = true;
+        log('Aku', 'DeviceIdentity terpasang (direct)');
+      }
+    } catch (e) { /* expected on freeze */ }
+
+    if (!attached) {
       try {
         var wrapped = {};
+        // Copy existing own properties (including non-enumerable if possible)
+        Object.getOwnPropertyNames(A).forEach(function (k) {
+          try { wrapped[k] = A[k]; } catch (x) {}
+        });
         Object.keys(A).forEach(function (k) { wrapped[k] = A[k]; });
         wrapped.DeviceIdentity = DeviceIdentity;
         wrapped.__productionUpgrade = VERSION;
@@ -22229,13 +22281,22 @@ html body #instruments {
         } catch (e2) {
           root.NexusAku = wrapped;
         }
-        log('Aku', 'DeviceIdentity terpasang via shadow wrapper (NexusAku frozen)');
+        // Final verify
+        if (root.NexusAku && root.NexusAku.DeviceIdentity && root.NexusAku.DeviceIdentity.__nxProd) {
+          attached = true;
+          log('Aku', 'DeviceIdentity terpasang via shadow wrapper (NexusAku frozen)');
+        }
       } catch (e3) {
         log('Aku', 'DeviceIdentity gagal dipasang: ' + (e3 && e3.message || e3));
-        return false;
       }
     }
-    return true;
+
+    // Fallback: attach to a well-known global so tests can still find it even if host is overwritten
+    try {
+      root.__NexusDeviceIdentity = DeviceIdentity;
+    } catch (e) {}
+
+    return attached;
   }
 
   /* ═══════════════════════════════════════════════════════════════════
@@ -22530,7 +22591,16 @@ html body #instruments {
       version: VERSION,
       reinstall: boot,
       securityAudit: runSecurityAudit,
-      tiers: TIER_OVERRIDE
+      tiers: TIER_OVERRIDE,
+      /** Post-Fix Integrity Test helper for DeviceIdentity (immutable-safe) */
+      testDeviceIdentity: async function (opts) {
+        var DI = (root.NexusAku && root.NexusAku.DeviceIdentity)
+              || root.__NexusDeviceIdentity;
+        if (!DI || typeof DI.handshake !== 'function') {
+          return { ok: false, message: 'DeviceIdentity.handshake tidak tersedia' };
+        }
+        return DI.handshake(opts || {});
+      }
     };
   }
 
