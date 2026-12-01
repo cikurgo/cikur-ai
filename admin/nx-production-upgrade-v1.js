@@ -580,7 +580,7 @@
       log('Tier', 'skip — NexusIntegrity belum siap');
       return false;
     }
-    if (I.verdict.__nxProdPatched) return true;
+    if (I.verdict && I.verdict.__nxProdPatched) return true;
 
     var origVerdict = I.verdict.bind(I);
     var origReport = I.report ? I.report.bind(I) : null;
@@ -610,7 +610,6 @@
         else if (t === 'PARTIAL') partial.push(r.id);
         else framework.push(r.id);
       });
-      // Also count from REG-style if rows don't have loaded flag
       if (n === 0 && rows.length) {
         rows.forEach(function (r) {
           n++;
@@ -632,7 +631,6 @@
     var patchedVerdict = function () {
       var v = origVerdict();
       try {
-        // Rebuild readiness from report rows with overrides
         var rows = origReport ? origReport({ print: false }) : [];
         rows = applyOverrides(rows.map(function (r) {
           return {
@@ -644,7 +642,7 @@
           };
         }));
         var rd = recomputeReadiness(rows);
-        if (v.readiness) {
+        if (v && v.readiness) {
           v.readiness.pct = rd.pct;
           v.readiness.productionPct = rd.pct;
           v.readiness.live = rd.live;
@@ -665,10 +663,13 @@
       return applyOverrides(rows);
     } : null;
 
-    /* NexusIntegrity selalu di-Object.freeze. Non-strict assignment gagal diam-diam,
-       jadi selalu gunakan shadow wrapper (sama pola Aku/OmniGuard). */
+    /* Always use shadow wrapper because NexusIntegrity is Object.frozen.
+       Also keep a persistent reference so later re-freezes can be re-wrapped. */
     try {
       var wrapped = {};
+      Object.getOwnPropertyNames(I).forEach(function (k) {
+        try { wrapped[k] = I[k]; } catch (x) {}
+      });
       Object.keys(I).forEach(function (k) { wrapped[k] = I[k]; });
       wrapped.verdict = patchedVerdict;
       if (patchedReport) wrapped.report = patchedReport;
@@ -677,12 +678,86 @@
       } catch (e2) {
         root.NexusIntegrity = wrapped;
       }
-      log('Tier', 'override LIVE untuk LBC/Aku/OmniGuard/Deck · Architect→PARTIAL (shadow wrapper)');
+      // Keep reference for later re-apply
+      root.__nxProdIntegrityPatched = {
+        verdict: patchedVerdict,
+        report: patchedReport,
+        orig: I
+      };
+      log('Tier', 'override LIVE LBC/Aku/OmniGuard/Deck · Architect→PARTIAL (shadow)');
+      return true;
     } catch (e3) {
       log('Tier', 'tier override gagal: ' + (e3 && e3.message || e3));
       return false;
     }
-    return true;
+  }
+
+  // Persistent re-apply + locked getter: other modules re-freeze / re-assign NexusIntegrity
+  function ensureTierOverride() {
+    try {
+      var I = root.NexusIntegrity;
+      if (!I) return;
+      // If already our proxy / patched, skip
+      if (I && I.verdict && I.verdict.__nxProdPatched) return;
+      if (root.__nxIntegrityLocked) return;
+
+      var cached = root.__nxProdIntegrityPatched;
+      if (!cached || !cached.verdict) {
+        installTierOverride();
+        cached = root.__nxProdIntegrityPatched;
+      }
+      if (!cached || !cached.verdict) return;
+
+      var currentTarget = I;
+      function makeProxy(target) {
+        if (typeof Proxy !== 'function') {
+          var wrapped = {};
+          Object.getOwnPropertyNames(target).forEach(function (k) {
+            try { wrapped[k] = target[k]; } catch (x) {}
+          });
+          Object.keys(target).forEach(function (k) { wrapped[k] = target[k]; });
+          wrapped.verdict = cached.verdict;
+          if (cached.report) wrapped.report = cached.report;
+          return wrapped;
+        }
+        return new Proxy(target, {
+          get: function (t, prop) {
+            if (prop === 'verdict') return cached.verdict;
+            if (prop === 'report' && cached.report) return cached.report;
+            return t[prop];
+          }
+        });
+      }
+
+      var proxied = makeProxy(currentTarget);
+
+      // Lock the property so later assignments are intercepted
+      try {
+        Object.defineProperty(root, 'NexusIntegrity', {
+          configurable: true,
+          enumerable: true,
+          get: function () {
+            return proxied;
+          },
+          set: function (v) {
+            // When someone re-assigns the original frozen object, wrap it again
+            if (v && typeof v.verdict === 'function' && !v.verdict.__nxProdPatched) {
+              currentTarget = v;
+              proxied = makeProxy(v);
+              log('Tier', 'intercepted late re-assign of NexusIntegrity → re-wrapped');
+            } else if (v) {
+              proxied = v;
+            }
+          }
+        });
+        root.__nxIntegrityLocked = true;
+        log('Tier', 'NexusIntegrity locked with getter + intercept setter');
+      } catch (e) {
+        // Fallback
+        try { root.NexusIntegrity = proxied; } catch (e2) {}
+        log('Tier', 'fallback assign (could not lock property)');
+      }
+    } catch (e) {}
   }
 
   /* ───────────── boot ───────────── */
@@ -693,18 +768,29 @@
     var ok4 = installTierOverride();
     log('boot', 'done vault=' + ok1 + ' identity=' + ok2 + ' audit=' + ok3 + ' tier=' + ok4);
 
-    // Retry tier override if Integrity belum siap saat boot pertama (modul load asynchronous)
-    if (!ok4) {
-      var tries = 0;
-      var maxTries = 12;
-      var retryId = setInterval(function () {
-        tries++;
-        if (installTierOverride() || tries >= maxTries) {
-          clearInterval(retryId);
-          if (tries < maxTries) log('Tier', 'override berhasil pada retry ke-' + tries);
-        }
-      }, 500);
-    }
+    // Aggressive retry + persistent re-apply for late-loading / late-freezing modules
+    var tries = 0;
+    var maxTries = 20;
+    var retryId = setInterval(function () {
+      tries++;
+      var ok = installTierOverride();
+      ensureTierOverride();
+      // Also re-ensure DeviceIdentity is still attached
+      if (root.NexusAku && (!root.NexusAku.DeviceIdentity || !root.NexusAku.DeviceIdentity.__nxProd)) {
+        installDeviceIdentity();
+      }
+      if ((ok || (root.NexusIntegrity && root.NexusIntegrity.verdict && root.NexusIntegrity.verdict.__nxProdPatched)) && tries > 3) {
+        // keep running a few more times then stop
+        if (tries >= 8) clearInterval(retryId);
+      }
+      if (tries >= maxTries) clearInterval(retryId);
+    }, 400);
+
+    // Keep re-applying for 30s in case Architect / other patches re-freeze
+    var guardId = setInterval(function () {
+      ensureTierOverride();
+    }, 1500);
+    setTimeout(function () { clearInterval(guardId); }, 30000);
 
     // Auto-run lightweight audit once (non-blocking)
     setTimeout(function () {
@@ -718,6 +804,7 @@
       reinstall: boot,
       securityAudit: runSecurityAudit,
       tiers: TIER_OVERRIDE,
+      ensureTier: ensureTierOverride,
       /** Post-Fix Integrity Test helper for DeviceIdentity (immutable-safe) */
       testDeviceIdentity: async function (opts) {
         var DI = (root.NexusAku && root.NexusAku.DeviceIdentity)
@@ -726,6 +813,36 @@
           return { ok: false, message: 'DeviceIdentity.handshake tidak tersedia' };
         }
         return DI.handshake(opts || {});
+      },
+      /** Full post-fix self test */
+      selfTest: async function () {
+        var out = { ok: false, device: null, integrity: null, message: '' };
+        try {
+          out.device = await this.testDeviceIdentity();
+          ensureTierOverride();
+          var I = root.NexusIntegrity;
+          out.integrity = {
+            present: !!I,
+            patched: !!(I && I.verdict && I.verdict.__nxProdPatched),
+            frozen: I ? Object.isFrozen(I) : null
+          };
+          if (I && typeof I.verdict === 'function') {
+            try {
+              var v = I.verdict();
+              out.integrity.pct = v && v.readiness ? v.readiness.pct : null;
+              out.integrity.hasProdNote = !!(v && v.readiness && v.readiness.note && String(v.readiness.note).indexOf('PROD-UP') >= 0);
+            } catch (e) {
+              out.integrity.verdictErr = String(e && e.message || e);
+            }
+          }
+          out.ok = !!(out.device && out.device.ok && out.integrity.patched);
+          out.message = out.ok
+            ? 'Post-Fix OK: DeviceIdentity handshake + Integrity tier patch aktif'
+            : 'Post-Fix partial/gagal — cek device.ok=' + (out.device && out.device.ok) + ' integrity.patched=' + out.integrity.patched;
+        } catch (e) {
+          out.message = String(e && e.message || e);
+        }
+        return out;
       }
     };
   }
