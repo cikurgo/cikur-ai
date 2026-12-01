@@ -1,10 +1,6 @@
 /*! ═══════════════════════════════════════════════════════════════════
  *  NEXUS FUTURE HARDENING v1.3.2 — Additive Future Layer
- *  ─────────────────────────────────────────────────────────────────
- *  v1.3.2 (ZERO REGRESSION):
- *    • TIDAK auto-buka panel log (#instruments).
- *    • MERGE API v10 (refreshDna, exportCapsule, openEcho, …).
- *    • Functional readiness mendukung skor ≥95% (LOADED + self-test).
+ *  ZERO REGRESSION: no auto-open panel; merge v10 API (refreshDna/exportCapsule)
  * ═══════════════════════════════════════════════════════════════════ */
 (function (root) {
   'use strict';
@@ -20,15 +16,11 @@
   var listeners = [];
   var ready = false;
   var evidenceKickStarted = false;
-
   var prev = (root.NexusFuture && typeof root.NexusFuture === 'object') ? root.NexusFuture : null;
 
   function uiLog(tag, message) {
     try {
-      if (typeof root.logEvent === 'function') {
-        root.logEvent(tag, message);
-        return true;
-      }
+      if (typeof root.logEvent === 'function') { root.logEvent(tag, message); return true; }
     } catch (e) {}
     try {
       var el = document.getElementById('event-log');
@@ -125,9 +117,7 @@
           add('Functional evidence ≥80%', 7, fp >= 80, fp + '%');
           add('Functional evidence ≥95%', 5, fp >= 95, fp + '%');
         }
-        if (v && v.integrity) {
-          add('Integrity not COMPROMISED', 5, v.integrity !== 'COMPROMISED', v.integrity);
-        }
+        if (v && v.integrity) add('Integrity not COMPROMISED', 5, v.integrity !== 'COMPROMISED', v.integrity);
       }
     } catch (e) {}
     var pct = max ? Math.round((score / max) * 100) : 0;
@@ -135,7 +125,7 @@
       score: score, max: max, pct: pct,
       grade: pct >= 95 ? 'EXCELLENT' : pct >= 85 ? 'STRONG' : pct >= 70 ? 'GOOD' : pct >= 50 ? 'FAIR' : 'NEEDS_WORK',
       details: details,
-      note: 'Future Readiness v1.3.2 — no auto-open; merges v10 API; functional LOADED+self-test.'
+      note: 'v1.3.2 no auto-open; merges v10 API; functional LOADED+self-test'
     };
   }
 
@@ -267,8 +257,9 @@
       return;
     }
     ready = true;
+    /* TIDAK auto-buka panel */
     structuredLog('INFO', 'boot', 'NexusFuture v' + VERSION + ' active (panel log TIDAK auto-open)');
-    structuredLog('INFO', 'boot', 'Buka panel log: tombol telemetry di header, atau NexusFuture.openLogPanel()');
+    structuredLog('INFO', 'boot', 'Buka panel: tombol telemetry header, atau NexusFuture.openLogPanel()');
     try {
       var fr = futureReadiness();
       structuredLog('INFO', 'boot', 'Future readiness: ' + fr.pct + '% (' + fr.grade + ')');

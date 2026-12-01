@@ -20758,7 +20758,7 @@ html body #instruments {
 </script>
 <script id="nx-integrity-375">
 /*! ═══════════════════════════════════════════════════════════════════
- *  NEXUS INTEGRITY v1.0.1 — Verifikasi integritas modul (aditif, non-mutating)
+ *  NEXUS INTEGRITY v1.0.0 — Verifikasi integritas modul (aditif, non-mutating)
  *  ─────────────────────────────────────────────────────────────────
  *  Implementasi CEKLIS PERBAIKAN INTEGRITAS MODUL (A–G). Prinsip:
  *   • TIDAK mengubah / membekukan / menambah properti pada objek modul lain
@@ -20794,7 +20794,7 @@ html body #instruments {
 })(typeof globalThis !== 'undefined' ? globalThis : typeof self !== 'undefined' ? self : this, function (root) {
   'use strict';
 
-  var VERSION = '1.0.1';
+  var VERSION = '1.0.0';
   var ABC = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
   var GENESIS = new Array(65).join('0');
   var AUDIT_MAX = 500, DETAIL_MAX = 160, FLUSH_MS = 2500, WATCH_MS = 60000, BOOT_DELAY = 14000;
@@ -21566,11 +21566,7 @@ html body #instruments {
 <script id="nx-future-hardening">
 /*! ═══════════════════════════════════════════════════════════════════
  *  NEXUS FUTURE HARDENING v1.3.2 — Additive Future Layer
- *  ─────────────────────────────────────────────────────────────────
- *  v1.3.2 (ZERO REGRESSION):
- *    • TIDAK auto-buka panel log (#instruments).
- *    • MERGE API v10 (refreshDna, exportCapsule, openEcho, …).
- *    • Functional readiness mendukung skor ≥95% (LOADED + self-test).
+ *  ZERO REGRESSION: no auto-open panel; merge v10 API (refreshDna/exportCapsule)
  * ═══════════════════════════════════════════════════════════════════ */
 (function (root) {
   'use strict';
@@ -21586,15 +21582,11 @@ html body #instruments {
   var listeners = [];
   var ready = false;
   var evidenceKickStarted = false;
-
   var prev = (root.NexusFuture && typeof root.NexusFuture === 'object') ? root.NexusFuture : null;
 
   function uiLog(tag, message) {
     try {
-      if (typeof root.logEvent === 'function') {
-        root.logEvent(tag, message);
-        return true;
-      }
+      if (typeof root.logEvent === 'function') { root.logEvent(tag, message); return true; }
     } catch (e) {}
     try {
       var el = document.getElementById('event-log');
@@ -21691,9 +21683,7 @@ html body #instruments {
           add('Functional evidence ≥80%', 7, fp >= 80, fp + '%');
           add('Functional evidence ≥95%', 5, fp >= 95, fp + '%');
         }
-        if (v && v.integrity) {
-          add('Integrity not COMPROMISED', 5, v.integrity !== 'COMPROMISED', v.integrity);
-        }
+        if (v && v.integrity) add('Integrity not COMPROMISED', 5, v.integrity !== 'COMPROMISED', v.integrity);
       }
     } catch (e) {}
     var pct = max ? Math.round((score / max) * 100) : 0;
@@ -21701,7 +21691,7 @@ html body #instruments {
       score: score, max: max, pct: pct,
       grade: pct >= 95 ? 'EXCELLENT' : pct >= 85 ? 'STRONG' : pct >= 70 ? 'GOOD' : pct >= 50 ? 'FAIR' : 'NEEDS_WORK',
       details: details,
-      note: 'Future Readiness v1.3.2 — no auto-open; merges v10 API; functional LOADED+self-test.'
+      note: 'v1.3.2 no auto-open; merges v10 API; functional LOADED+self-test'
     };
   }
 
@@ -21833,8 +21823,9 @@ html body #instruments {
       return;
     }
     ready = true;
+    /* TIDAK auto-buka panel */
     structuredLog('INFO', 'boot', 'NexusFuture v' + VERSION + ' active (panel log TIDAK auto-open)');
-    structuredLog('INFO', 'boot', 'Buka panel log: tombol telemetry di header, atau NexusFuture.openLogPanel()');
+    structuredLog('INFO', 'boot', 'Buka panel: tombol telemetry header, atau NexusFuture.openLogPanel()');
     try {
       var fr = futureReadiness();
       structuredLog('INFO', 'boot', 'Future readiness: ' + fr.pct + '% (' + fr.grade + ')');
