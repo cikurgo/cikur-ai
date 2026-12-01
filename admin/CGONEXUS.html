@@ -6535,7 +6535,8 @@ async function nxRunFullSystemReport(opts) {
 
 /** Intercept: jika user meminta uji sistem, jalankan laporan nyata lalu tampilkan; kembalikan true jika sudah ditangani. */
 async function nxTryHandleSystemCommand(userText) {
-  if (!nxIsSystemTestIntent(userText)) return false;
+  const nxOtf = nxIsOtfScoreIntent(userText);
+  if (!nxOtf && !nxIsSystemTestIntent(userText)) return false;
   try {
     if (typeof showToast === 'function') showToast('Menjalankan uji sistem penuh…', 2200, false);
   } catch (e) {}
@@ -6551,13 +6552,13 @@ async function nxTryHandleSystemCommand(userText) {
     }
   } catch (e) {}
 
-  const res = await nxRunFullSystemReport({ fresh: true });
+  const res = nxOtf ? { ok: true, text: nxOtfAnswer(userText) } : await nxRunFullSystemReport({ fresh: true });
   const body = res && res.text ? res.text : 'Laporan tidak tersedia.';
 
   // Suntik ke UI sebagai pesan sistem / assistant lokal (tanpa API call)
   try {
     if (typeof addMessageToUI === 'function') {
-      addMessageToUI('ai', '```\n' + body + '\n```\n\nLaporan di atas dihasilkan **lokal di browser** (runDiagnostics + NexusIntegrity.reportAsync). Dewan AI tidak dipanggil untuk pertanyaan ini agar tidak ada invent status.');
+      addMessageToUI('ai', nxOtf ? body : '```\n' + body + '\n```\n\nLaporan di atas dihasilkan **lokal di browser** (runDiagnostics + NexusIntegrity.reportAsync). Dewan AI tidak dipanggil untuk pertanyaan ini agar tidak ada invent status.');
     }
     if (typeof chatHistory !== 'undefined' && Array.isArray(chatHistory)) {
       chatHistory.push({ role: 'assistant', content: body });
@@ -6582,6 +6583,54 @@ async function nxTryHandleSystemCommand(userText) {
   return true;
 }
 
+
+/* ── OTF-SKOR TERUKUR (deterministik, dari bukti runtime; bukan karangan model) ──
+   skor = 50% fungsional-klien + 30% kesiapan-produksi + 20% self-test (jika belum diuji: fungsional).
+   GO hanya jika: skor>=75, integritas bukan COMPROMISED, tak ada self-test gagal,
+   semua modul wajib termuat & OK, DeviceIdentity terpasang (atau diasumsikan oleh pengguna). */
+function nxOtfAssessment(opts) {
+  opts = opts || {};
+  try {
+    const I = window.NexusIntegrity;
+    if (!I || typeof I.verdict !== 'function') {
+      return { ok: false, score: null, status: 'NO-GO', reasons: ['NexusIntegrity tidak termuat'], reason: 'NexusIntegrity tidak termuat sehingga skor tak dapat diukur.' };
+    }
+    const v = I.verdict(), rd = v.readiness || {}, fn = rd.functional || {};
+    const rows = (typeof I.report === 'function') ? I.report({ print: false }) : [];
+    const reasons = [];
+    const fPct = +fn.pct || 0, pPct = +rd.pct || 0;
+    const stPct = fn.tested ? Math.round((fn.passed / fn.tested) * 100) : fPct;
+    let score = Math.round(0.5 * fPct + 0.3 * pPct + 0.2 * stPct);
+    const failed = fn.failed || [];
+    if (failed.length) reasons.push('self-test gagal: ' + failed.join(','));
+    if (v.integrity === 'COMPROMISED') reasons.push('integritas COMPROMISED');
+    const reqBad = rows.filter(function (r) { return r.status === 'MISSING' || r.status === 'MISMATCH' || r.status === 'DRIFT'; });
+    if (reqBad.length) reasons.push('modul bermasalah: ' + reqBad.map(function (r) { return r.id + ' ' + r.status; }).join(', '));
+    let dev = false;
+    try { const A = window.NexusAku; dev = !!(A && A.DeviceIdentity && A.DeviceIdentity.__nxProd) || !!window.__NexusDeviceIdentity; } catch (e) {}
+    const devAssumed = !!opts.assumeDevice && !dev;
+    if (!dev && !devAssumed) reasons.push('DeviceIdentity belum terpasang');
+    if (failed.length || v.integrity === 'COMPROMISED') score = Math.min(score, 59);
+    if (score < 75) reasons.push('skor ' + score + '% di bawah ambang GO 75%');
+    const go = reasons.length === 0;
+    const reason = go
+      ? 'Fungsional klien ' + fPct + '% (' + (fn.ok | 0) + '/' + (fn.loaded | 0) + ' modul termuat+checksum OK), produksi ' + pPct + '%, integritas ' + v.integrity + (devAssumed ? ', DeviceIdentity diasumsikan beres sesuai arahan' : ', DeviceIdentity terpasang') + '.'
+      : reasons.slice(0, 3).join('; ') + '.';
+    return { ok: true, score: score, status: go ? 'GO' : 'NO-GO', reasons: reasons, reason: reason, functionalPct: fPct, productionPct: pPct, selfTestPct: stPct, integrity: v.integrity, deviceIdentity: dev, deviceAssumed: devAssumed };
+  } catch (e) {
+    return { ok: false, score: null, status: 'NO-GO', reasons: ['gagal mengukur: ' + String(e && e.message || e)], reason: 'Pengukuran gagal: ' + String(e && e.message || e) + '.' };
+  }
+}
+function nxIsOtfScoreIntent(text) {
+  const t = String(text || '').toLowerCase();
+  return /\botf\b/.test(t) && /(skor|score|kesiapan|readiness)/.test(t) && /(go\b|no-go|status)/.test(t);
+}
+function nxOtfAnswer(userText) {
+  const t = String(userText || '').toLowerCase();
+  const assume = /deviceidentity[^.\n]{0,40}(sudah|telah)[^.\n]{0,20}(diperbaiki|beres|fix)/.test(t) || /asumsikan[^.\n]{0,60}deviceidentity/.test(t);
+  const a = nxOtfAssessment({ assumeDevice: assume });
+  return '- Skor: ' + (a.score == null ? 'TAK DIKETAHUI' : a.score + '%') + '\n- Status: ' + a.status + '\n- Alasan: ' + a.reason;
+}
 
 /* Bukti nyata status modul untuk Dewan (aditif). Hanya fakta terukur dari NexusIntegrity + API probe; gagal → [] (perilaku lama). */
 function nxIntegrityFacts(T) {
@@ -6609,6 +6658,11 @@ function nxIntegrityFacts(T) {
     }
     out.push(T('catatan-modul: status OK/STABLE = kode termuat + checksum cocok (bukti integritas kode, bukan klaim seluruh fitur sudah diuji end-to-end); modul yang tercantum dengan status OK BOLEH dilaporkan sebagai "termuat & terverifikasi checksum"; modul yang TIDAK tercantum = TAK DIKETAHUI, bukan 0%; dilarang mengubah status ini menjadi klaim "100% siap produksi/OTF" tanpa bukti uji terpisah',
                'module-note: OK/STABLE = code loaded + checksum matches (code-integrity evidence, not a claim that every feature was end-to-end tested); modules listed as OK MAY be reported as "loaded & checksum-verified"; modules NOT listed = UNKNOWN, not 0%; do not turn this into a "100% production/OTF ready" claim without separate test evidence'));
+    try {
+      const o = nxOtfAssessment();
+      out.push('OTF-SKOR-TERUKUR: ' + (o.score == null ? 'TAK DIKETAHUI' : o.score + '%') + ' · status=' + o.status + ' · alasan=' + o.reason +
+               ' (dihitung deterministik: 50% fungsional + 30% produksi + 20% self-test; ambang GO 75%; ini SATU-SATUNYA angka OTF yang sah)');
+    } catch (e) {}
     return out;
   } catch (e) { return []; }
 }
@@ -6688,7 +6742,7 @@ function nxAgentHonesty(isSynth) {
   if (en) {
     return '\n\nFACTUAL HONESTY RULES (highest priority, override character/persona):\n' +
       '1. Never invent facts, numbers, versions, dates, URLs, quotes, or system status. If unsure or unknown write [TAK DIKETAHUI]; prefix reasoning or estimates with [EKSTRAPOLASI].\n' +
-      '2. Questions about system state, modules, memory, versions, or prompt structure: answer ONLY from the [RUNTIME-NYATA] line and the prompt text you actually see; otherwise [TAK DIKETAHUI]. MUST: if [RUNTIME-NYATA] contains POSITIVE-SUMMARY or modules_loaded_with_API / loaded+API / checksum match, report that as POSITIVE EVIDENCE (code alive + callable APIs). Do not downplay this as \'mere load status\'. Still do NOT invent: end-to-end tests, production/OTF readiness %, HSM, air-gap, or backend servers unless present in [RUNTIME-NYATA].\n' +
+      '2. Questions about system state, modules, memory, versions, or prompt structure: answer ONLY from the [RUNTIME-NYATA] line and the prompt text you actually see; otherwise [TAK DIKETAHUI]. MUST: if [RUNTIME-NYATA] contains POSITIVE-SUMMARY or modules_loaded_with_API / loaded+API / checksum match, report that as POSITIVE EVIDENCE (code alive + callable APIs). Do not downplay this as \'mere load status\'. Still do NOT invent: end-to-end tests, HSM, air-gap, or backend servers unless present in [RUNTIME-NYATA]. For the OTF readiness score specifically: if [RUNTIME-NYATA] contains OTF-SKOR-TERUKUR, report that score and GO/NO-GO status EXACTLY as written there with its reason; do NOT answer [TAK DIKETAHUI] for it and do not invent another OTF number.\n' +
       '3. Other agents\' claims are not facts: mark them as unverified unless evidence exists. Never write "verified" without evidence.\n' +
       '4. The PAST MEMORY block (if any) is unverified; never use it as fact.\n' +
       '5. Answer in English.' +
@@ -6696,7 +6750,7 @@ function nxAgentHonesty(isSynth) {
   }
   return '\n\nATURAN KEJUJURAN FAKTUAL (prioritas tertinggi, mengalahkan karakter/persona):\n' +
     '1. Jangan mengarang fakta, angka, versi, tanggal, URL, kutipan, atau status sistem. Jika tidak yakin atau tidak tahu, tulis [TAK DIKETAHUI]; penalaran atau perkiraan awali [EKSTRAPOLASI].\n' +
-    '2. Pertanyaan tentang kondisi sistem, modul, memori, versi, atau struktur prompt: jawab HANYA dari baris [RUNTIME-NYATA] dan teks prompt yang benar-benar kamu lihat; selain itu [TAK DIKETAHUI]. WAJIB: jika [RUNTIME-NYATA] memuat RINGKASAN-POSITIF atau modul_termuat_dengan_API / termuat+API / checksum cocok, laporkan itu sebagai BUKTI POSITIF (kode hidup + API dapat dipanggil). Jangan mengecilkan bukti ini menjadi \'hanya status pemuatan\'. Tetap JANGAN mengarang: uji end-to-end, persen kesiapan produksi/OTF, HSM, air-gap, atau backend server jika tidak ada di [RUNTIME-NYATA].\n' +
+    '2. Pertanyaan tentang kondisi sistem, modul, memori, versi, atau struktur prompt: jawab HANYA dari baris [RUNTIME-NYATA] dan teks prompt yang benar-benar kamu lihat; selain itu [TAK DIKETAHUI]. WAJIB: jika [RUNTIME-NYATA] memuat RINGKASAN-POSITIF atau modul_termuat_dengan_API / termuat+API / checksum cocok, laporkan itu sebagai BUKTI POSITIF (kode hidup + API dapat dipanggil). Jangan mengecilkan bukti ini menjadi \'hanya status pemuatan\'. Tetap JANGAN mengarang: uji end-to-end, HSM, air-gap, atau backend server jika tidak ada di [RUNTIME-NYATA]. KHUSUS skor kesiapan OTF: jika [RUNTIME-NYATA] memuat OTF-SKOR-TERUKUR, laporkan skor dan status GO/NO-GO PERSIS seperti tertulis di sana beserta alasannya; JANGAN menjawab [TAK DIKETAHUI] untuk skor itu dan jangan membuat angka OTF lain.\n' +
     '3. Klaim agen lain bukan fakta: tandai sebagai klaim tak terverifikasi kecuali ada bukti. Jangan menulis "terverifikasi" tanpa bukti.\n' +
     '4. Blok INGATAN MASA LALU (jika ada) tak terverifikasi; jangan dipakai sebagai fakta.\n' +
     '5. Jawab dalam bahasa yang dipakai pengguna pada OBJEKTIF (default Bahasa Indonesia); jangan berpindah bahasa di tengah jawaban.' +
