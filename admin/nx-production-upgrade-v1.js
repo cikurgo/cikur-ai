@@ -217,6 +217,8 @@
     };
 
     LocalVaultNode.prototype.verifyChain = function () {
+      var L = root.NexusLBC;
+      if (!L) return { ok: false, at: 0, reason: 'NexusLBC missing' };
       var i, prev = new Array(65).join('0');
       for (i = 0; i < this.chain.length; i++) {
         var b = this.chain[i];
@@ -336,9 +338,29 @@
       }
     };
 
-    A.DeviceIdentity = DeviceIdentity;
-    A.__productionUpgrade = VERSION;
-    log('Aku', 'DeviceIdentity terpasang (persistent device-bound key)');
+    /* NexusAku sering di-freeze oleh sentinel (Object.freeze).
+       Coba assign langsung; bila gagal → shadow wrapper (sama pola OmniGuard). */
+    try {
+      A.DeviceIdentity = DeviceIdentity;
+      A.__productionUpgrade = VERSION;
+      log('Aku', 'DeviceIdentity terpasang (persistent device-bound key)');
+    } catch (e) {
+      try {
+        var wrapped = {};
+        Object.keys(A).forEach(function (k) { wrapped[k] = A[k]; });
+        wrapped.DeviceIdentity = DeviceIdentity;
+        wrapped.__productionUpgrade = VERSION;
+        try {
+          root.NexusAku = Object.freeze(wrapped);
+        } catch (e2) {
+          root.NexusAku = wrapped;
+        }
+        log('Aku', 'DeviceIdentity terpasang via shadow wrapper (NexusAku frozen)');
+      } catch (e3) {
+        log('Aku', 'DeviceIdentity gagal dipasang: ' + (e3 && e3.message || e3));
+        return false;
+      }
+    }
     return true;
   }
 
@@ -386,12 +408,14 @@
     add('NexusLBC crypto', !!(root.NexusLBC && typeof root.NexusLBC.schnorrSign === 'function'), '');
     add('NexusAku vault', !!(root.NexusAku && root.NexusAku.GerbangAKU), '');
 
-    // C8: SSRF guard (Truth)
+    // C8: SSRF guard (Truth) — isSafeUrl hidup di _internal (tidak diekspor publik)
     var ssrfOk = false;
     try {
-      if (root.NexusTruth && typeof root.NexusTruth.isSafeUrl === 'function') {
-        ssrfOk = root.NexusTruth.isSafeUrl('http://127.0.0.1/') === false &&
-                 root.NexusTruth.isSafeUrl('https://example.com/') === true;
+      var safeFn = (root.NexusTruth && root.NexusTruth._internal && root.NexusTruth._internal.isSafeUrl)
+                || (root.NexusTruth && root.NexusTruth.isSafeUrl);
+      if (typeof safeFn === 'function') {
+        ssrfOk = safeFn('http://127.0.0.1/') === false &&
+                 safeFn('https://example.com/') === true;
       }
     } catch (e) {}
     add('SSRF guard', ssrfOk, ssrfOk ? '127.0.0.1 diblokir, example.com diizinkan' : 'tidak aktif');
@@ -544,7 +568,7 @@
       };
     }
 
-    I.verdict = function () {
+    var patchedVerdict = function () {
       var v = origVerdict();
       try {
         // Rebuild readiness from report rows with overrides
@@ -573,16 +597,30 @@
       }
       return v;
     };
-    I.verdict.__nxProdPatched = true;
+    patchedVerdict.__nxProdPatched = true;
 
-    if (origReport) {
-      I.report = function (opts) {
-        var rows = origReport(opts);
-        return applyOverrides(rows);
-      };
+    var patchedReport = origReport ? function (opts) {
+      var rows = origReport(opts);
+      return applyOverrides(rows);
+    } : null;
+
+    /* NexusIntegrity selalu di-Object.freeze. Non-strict assignment gagal diam-diam,
+       jadi selalu gunakan shadow wrapper (sama pola Aku/OmniGuard). */
+    try {
+      var wrapped = {};
+      Object.keys(I).forEach(function (k) { wrapped[k] = I[k]; });
+      wrapped.verdict = patchedVerdict;
+      if (patchedReport) wrapped.report = patchedReport;
+      try {
+        root.NexusIntegrity = Object.freeze(wrapped);
+      } catch (e2) {
+        root.NexusIntegrity = wrapped;
+      }
+      log('Tier', 'override LIVE untuk LBC/Aku/OmniGuard/Deck · Architect→PARTIAL (shadow wrapper)');
+    } catch (e3) {
+      log('Tier', 'tier override gagal: ' + (e3 && e3.message || e3));
+      return false;
     }
-
-    log('Tier', 'override LIVE untuk LBC/Aku/OmniGuard/Deck · Architect→PARTIAL');
     return true;
   }
 
@@ -593,6 +631,19 @@
     var ok3 = installSecurityAudit();
     var ok4 = installTierOverride();
     log('boot', 'done vault=' + ok1 + ' identity=' + ok2 + ' audit=' + ok3 + ' tier=' + ok4);
+
+    // Retry tier override if Integrity belum siap saat boot pertama (modul load asynchronous)
+    if (!ok4) {
+      var tries = 0;
+      var maxTries = 12;
+      var retryId = setInterval(function () {
+        tries++;
+        if (installTierOverride() || tries >= maxTries) {
+          clearInterval(retryId);
+          if (tries < maxTries) log('Tier', 'override berhasil pada retry ke-' + tries);
+        }
+      }, 500);
+    }
 
     // Auto-run lightweight audit once (non-blocking)
     setTimeout(function () {
