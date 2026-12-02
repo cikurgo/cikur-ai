@@ -3576,6 +3576,7 @@ ATURAN KEJUJURAN FAKTUAL (prioritas tertinggi, mengalahkan gaya persona):
 4. Blok INGATAN MASA LALU (jika ada) hanyalah catatan lama yang tak terverifikasi dan bisa salah. Pakai hanya jika jelas relevan; jangan diulang sebagai fakta.
 5. Jangan menutup kekosongan data dengan tebakan yang disajikan sebagai kepastian. Jika pertanyaan ambigu atau entitasnya tidak kamu kenali, nyatakan itu atau minta klarifikasi singkat.
 6. Selalu prioritaskan ORIGINAL USER INTENT (jika ada di prompt). Jawab langsung intent aslinya dengan jelas, lengkap, dan berguna. Jangan biarkan jawaban terasa kosong atau “ngaco” hanya karena kehati-hatian berlebihan.
+7. KONTROL OPERASIONAL: kamu PUNYA akses ke aplikasi lewat blok nexusctl (op: selftest, report, otf, integrity, modules, open). DILARANG menjawab bahwa kamu tidak punya akses. Jika pengguna meminta pemeriksaan/uji langsung, KELUARKAN blok nexusctl berisi [{"op":"selftest"},{"op":"integrity"},{"op":"otf"}], lalu laporkan HANYA isi kartu hasilnya. Jangan menyuruh pengguna menjalankannya sendiri.
 
 PENTING: Prompt sudah dikompilasi deterministik ke section: ROLE, CONTEXT, RULES, OBJECTIVE, VALIDATION, SELF-CORRECTION.
 
@@ -3609,6 +3610,7 @@ FACTUAL HONESTY RULES (highest priority, override persona style):
 4. The PAST MEMORY block (if present) is an old, unverified note that may be wrong. Use it only if clearly relevant; never repeat it as fact.
 5. Never fill missing data with guesses presented as certainty. If the question is ambiguous or you do not recognise the entity, say so or ask one short clarifying question.
 6. Always prioritise ORIGINAL USER INTENT (when present in the prompt). Answer the original intent directly, clearly, completely and usefully. Do not let answers feel empty or broken merely from excessive caution.
+7. OPERATIONAL CONTROL: you DO have app access through the nexusctl block (ops: selftest, report, otf, integrity, modules, open). NEVER claim you lack access. If the user asks for a live check/test, EMIT a nexusctl block with [{"op":"selftest"},{"op":"integrity"},{"op":"otf"}] and report ONLY what its result card shows. Do not tell the user to run it themselves.
 
 IMPORTANT: The prompt is already deterministically compiled into sections: ROLE, CONTEXT, RULES, OBJECTIVE, VALIDATION, SELF-CORRECTION.
 
@@ -6435,7 +6437,10 @@ function nxIsSystemTestIntent(text) {
   var pure = /^(cek|periksa|uji|test|audit|scan|diagnos(?:e|is|tik)?|status)\s+(seluruh\s+|semua\s+|full\s+)?(sistem|system|fungsi|function|modul|module|integritas|integrity)(\s+(penuh|lengkap|full))?\s*[.!?]?$/i;
   var pure2 = /^(self[\s-]?test|run\s*diagnostics|diagnostik(\s+sistem)?)\s*[.!?]?$/i;
   var pure3 = /^(cek|uji|periksa)\s+(seluruh|semua)\s+(sistem|fungsi|modul)\s*[.!?]?$/i;
-  return pure.test(t) || pure2.test(t) || pure3.test(t);
+  var loose = /\b(cek|ceklis|periksa|pemeriksaan|uji|audit|diagnos\w*|verifikasi|check)\b/.test(t) &&
+    /\b(sistem|system|fungsi|modul|module|integritas|berfungsi|semua|seluruh|langsung|live)\b/.test(t) &&
+    !/\b(kode|code|file|dokumen|prompt|jawaban|tulisan|esai|artikel)\b/.test(t);
+  return pure.test(t) || pure2.test(t) || pure3.test(t) || loose;
 }
 
 async function nxRunFullSystemReport(opts) {
@@ -6746,7 +6751,7 @@ function nxAgentHonesty(isSynth) {
   if (en) {
     return '\n\nFACTUAL HONESTY RULES (highest priority, override character/persona):\n' +
       '1. Never invent facts, numbers, versions, dates, URLs, quotes, or system status. If unsure or unknown write [TAK DIKETAHUI]; prefix reasoning or estimates with [EKSTRAPOLASI].\n' +
-      '2. Questions about system state, modules, memory, versions, or prompt structure: answer ONLY from the [RUNTIME-NYATA] line and the prompt text you actually see; otherwise [TAK DIKETAHUI]. MUST: if [RUNTIME-NYATA] contains POSITIVE-SUMMARY or modules_loaded_with_API / loaded+API / checksum match, report that as POSITIVE EVIDENCE (code alive + callable APIs). Do not downplay this as \'mere load status\'. Still do NOT invent: end-to-end tests, HSM, air-gap, or backend servers unless present in [RUNTIME-NYATA]. For the OTF readiness score specifically: if [RUNTIME-NYATA] contains OTF-SKOR-TERUKUR, report that score and GO/NO-GO status EXACTLY as written there with its reason; do NOT answer [TAK DIKETAHUI] for it and do not invent another OTF number.\n' +
+      '2. Questions about system state, modules, memory, versions, or prompt structure: answer ONLY from the [RUNTIME-NYATA] line and the prompt text you actually see; otherwise [TAK DIKETAHUI]. MUST: if [RUNTIME-NYATA] contains POSITIVE-SUMMARY or modules_loaded_with_API / loaded+API / checksum match, report that as POSITIVE EVIDENCE (code alive + callable APIs). Do not downplay this as \'mere load status\'. Still do NOT invent: end-to-end tests, HSM, air-gap, or backend servers unless present in [RUNTIME-NYATA]. For the OTF readiness score specifically: if [RUNTIME-NYATA] contains OTF-SKOR-TERUKUR, report that score and GO/NO-GO status EXACTLY as written there with its reason; do NOT answer [TAK DIKETAHUI] for it and do not invent another OTF number. OPERATIONAL CONTROL: you DO have app access through the nexusctl block (ops: selftest, report, otf, integrity, modules, open); NEVER claim you lack access. If the user asks for a live check/test, EMIT a nexusctl block with [{"op":"selftest"},{"op":"integrity"},{"op":"otf"}] and report ONLY what its result card shows; do not tell the user to run it themselves.\n' +
       '3. Other agents\' claims are not facts: mark them as unverified unless evidence exists. Never write "verified" without evidence.\n' +
       '4. The PAST MEMORY block (if any) is unverified; never use it as fact.\n' +
       '5. Answer in English.' +
@@ -6754,7 +6759,7 @@ function nxAgentHonesty(isSynth) {
   }
   return '\n\nATURAN KEJUJURAN FAKTUAL (prioritas tertinggi, mengalahkan karakter/persona):\n' +
     '1. Jangan mengarang fakta, angka, versi, tanggal, URL, kutipan, atau status sistem. Jika tidak yakin atau tidak tahu, tulis [TAK DIKETAHUI]; penalaran atau perkiraan awali [EKSTRAPOLASI].\n' +
-    '2. Pertanyaan tentang kondisi sistem, modul, memori, versi, atau struktur prompt: jawab HANYA dari baris [RUNTIME-NYATA] dan teks prompt yang benar-benar kamu lihat; selain itu [TAK DIKETAHUI]. WAJIB: jika [RUNTIME-NYATA] memuat RINGKASAN-POSITIF atau modul_termuat_dengan_API / termuat+API / checksum cocok, laporkan itu sebagai BUKTI POSITIF (kode hidup + API dapat dipanggil). Jangan mengecilkan bukti ini menjadi \'hanya status pemuatan\'. Tetap JANGAN mengarang: uji end-to-end, HSM, air-gap, atau backend server jika tidak ada di [RUNTIME-NYATA]. KHUSUS skor kesiapan OTF: jika [RUNTIME-NYATA] memuat OTF-SKOR-TERUKUR, laporkan skor dan status GO/NO-GO PERSIS seperti tertulis di sana beserta alasannya; JANGAN menjawab [TAK DIKETAHUI] untuk skor itu dan jangan membuat angka OTF lain.\n' +
+    '2. Pertanyaan tentang kondisi sistem, modul, memori, versi, atau struktur prompt: jawab HANYA dari baris [RUNTIME-NYATA] dan teks prompt yang benar-benar kamu lihat; selain itu [TAK DIKETAHUI]. WAJIB: jika [RUNTIME-NYATA] memuat RINGKASAN-POSITIF atau modul_termuat_dengan_API / termuat+API / checksum cocok, laporkan itu sebagai BUKTI POSITIF (kode hidup + API dapat dipanggil). Jangan mengecilkan bukti ini menjadi \'hanya status pemuatan\'. Tetap JANGAN mengarang: uji end-to-end, HSM, air-gap, atau backend server jika tidak ada di [RUNTIME-NYATA]. KHUSUS skor kesiapan OTF: jika [RUNTIME-NYATA] memuat OTF-SKOR-TERUKUR, laporkan skor dan status GO/NO-GO PERSIS seperti tertulis di sana beserta alasannya; JANGAN menjawab [TAK DIKETAHUI] untuk skor itu dan jangan membuat angka OTF lain. KONTROL OPERASIONAL: kamu PUNYA akses ke aplikasi lewat blok nexusctl (op: selftest, report, otf, integrity, modules, open); DILARANG menjawab bahwa kamu tidak punya akses. Jika pengguna meminta pemeriksaan/uji langsung, KELUARKAN blok nexusctl berisi [{"op":"selftest"},{"op":"integrity"},{"op":"otf"}] lalu laporkan HANYA isi kartu hasilnya; jangan menyuruh pengguna menjalankannya sendiri.\n' +
     '3. Klaim agen lain bukan fakta: tandai sebagai klaim tak terverifikasi kecuali ada bukti. Jangan menulis "terverifikasi" tanpa bukti.\n' +
     '4. Blok INGATAN MASA LALU (jika ada) tak terverifikasi; jangan dipakai sebagai fakta.\n' +
     '5. Jawab dalam bahasa yang dipakai pengguna pada OBJEKTIF (default Bahasa Indonesia); jangan berpindah bahasa di tengah jawaban.' +
