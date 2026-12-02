@@ -4734,6 +4734,11 @@ function blockHTML(b) {
                 if (!b.done) return '<div class="ui-pending"></div>';
                 try { return window.__nxrFence(b.code); } catch (e) {}
             }
+            // NEXUS CONTROL: fence nexusctl -> Dewan mengoperasikan fitur aplikasi (aditif)
+            if ((lang0 === 'nexusctl' || lang0 === 'nxc') && window.__nxcFence) {
+                if (!b.done) return '<div class="ui-pending"></div>';
+                try { return window.__nxcFence(b.code); } catch (e) {}
+            }
             // Full HTML → langsung tayang di sandbox (bukan hanya tombol EXEC)
             if (lang0 === 'html' || lang0 === 'htm') {
                 if (!b.done) return '<div class="ui-pending"></div>';
@@ -5995,7 +6000,7 @@ function createStream(flow, silent) {
 const LYRIC_RISK = /risik|risk|celah|\bgap\b|counterexample|contoh tandingan|gagal|failure|error|kontradiks|contradict|\bflaw|vulnerab|\bbug\b|asumsi tersembunyi|hidden assum/i;
 const UI_HINT_ID = 'ANTARMUKA (opsional, hemat): kode -> [UI:CODE|bahasa]...[/UI:CODE] atau blok kode biasa; grafik -> [UI:CHART|{JSON Chart.js valid}] (satu tag, tanpa fungsi/komentar); risiko fatal atau kontradiksi serius -> [UI:ALERT|kalimat singkat] (maksimal 1x); catatan pendukung singkat -> [UI:NOTE]...[/UI:NOTE]. Jangan taruh tag di dalam blok kode.';
 const UI_HINT_EN = 'INTERFACE (optional, sparing): code -> [UI:CODE|language]...[/UI:CODE] or a normal code block; chart -> [UI:CHART|{valid Chart.js JSON}] (one tag, no functions/comments); fatal risk or serious contradiction -> [UI:ALERT|short sentence] (max once); short supporting note -> [UI:NOTE]...[/UI:NOTE]. Never put tags inside code blocks.';
-function uiHint() { return (settings.lang === 'en' ? UI_HINT_EN : UI_HINT_ID) + (window.__nxpHint ? (function () { try { return window.__nxpHint(settings.lang === 'en'); } catch (e) { return ''; } })() : '') + (window.__nxdHint ? (function () { try { return window.__nxdHint(settings.lang === 'en'); } catch (e) { return ''; } })() : '') + (window.__nxrHint ? (function () { try { return window.__nxrHint(settings.lang === 'en'); } catch (e) { return ''; } })() : ''); }
+function uiHint() { return (settings.lang === 'en' ? UI_HINT_EN : UI_HINT_ID) + (window.__nxpHint ? (function () { try { return window.__nxpHint(settings.lang === 'en'); } catch (e) { return ''; } })() : '') + (window.__nxdHint ? (function () { try { return window.__nxdHint(settings.lang === 'en'); } catch (e) { return ''; } })() : '') + (window.__nxrHint ? (function () { try { return window.__nxrHint(settings.lang === 'en'); } catch (e) { return ''; } })() : '') + (window.__nxcHint ? (function () { try { return window.__nxcHint(settings.lang === 'en'); } catch (e) { return ''; } })() : ''); }
 
 function getSystemPrompt() { return getSystemPromptBase() + nxRuntimeBlock() + '\n\n' + uiHint(); }
 function getSystemPromptBase() {
@@ -22785,5 +22790,110 @@ html body #instruments {
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);
 
 </script>
+<script id="nx-control-bridge">
+/* ===== NEXUS CONTROL BRIDGE (aditif): Dewan menyentuh fitur aplikasi lewat blok ```nexusctl =====
+   Whitelist aman (tanpa hapus riwayat / kirim pesan / ekspor kunci). Aksi dijalankan SEKALI per blok,
+   hanya bila Autopilot Dewan ON (Deck); jika OFF, kartu menampilkan tombol izin. */
+(function () {
+  'use strict';
+  if (window.__nxcFence) return;
+  var OPEN = {
+    studio: ['studio-btn', '3D Studio'], lab: ['nxp-btn', 'NexusPharma Lab'], pharma: ['nxp-btn', 'NexusPharma Lab'],
+    council: ['council-btn', 'Council Command Center'], rare: ['nxr-btn', 'Nexus Rare'], look: ['nx35-look-btn', 'Studio Tampilan'],
+    echo: ['nx10-echo-btn', 'Temporal Echo'], capsule: ['nx10-capsule-btn', 'Export Nexus Capsule'], settings: ['settings-btn', 'Settings/Providers'],
+    multiagent: ['multiagent-btn', 'Multi-Agent Panel'], deck: ['nxd-orb', 'Command Deck (LBC/EADI)'], avatar: ['avatar-btn', 'Panggung Avatar'],
+    theme: ['theme-btn', 'Tema'], telemetry: ['toggle-telemetry-btn', 'Telemetri'], intel: ['nx9-chip', 'Intel sesi'],
+    compile: ['compile-only-btn', 'Compile tanpa kirim'], heal: ['heal-btn', 'Auto-Heal'], sample: ['sample-btn', 'Sample prompt'], attach: ['nx35-attach', 'Lampirkan file']
+  };
+  var ACTIONS = ['status', 'open', 'selftest', 'report', 'otf', 'integrity', 'modules', 'autopilot'];
+  var cache = {}, seq = 0;
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function autoOn() { try { return !window.NexusDeckAI || window.NexusDeckAI.autopilot() !== false; } catch (e) { return true; } }
+  function parse(code) {
+    var t = String(code || '').trim();
+    try { var j = JSON.parse(t); return Array.isArray(j) ? j.slice(0, 6) : [j]; } catch (e) {}
+    try { if (window.JSON5) { var k = window.JSON5.parse(t); return Array.isArray(k) ? k.slice(0, 6) : [k]; } } catch (e2) {}
+    if (typeof looseJsonParse === 'function') { try { var l = looseJsonParse(t); return Array.isArray(l) ? l.slice(0, 6) : [l]; } catch (e3) {} }
+    return null;
+  }
+  function modules() {
+    var I = window.NexusIntegrity, rows = [];
+    try { rows = I.report({ print: false }).map(function (r) { return r.id + '=' + r.status + '/' + r.tier; }); } catch (e) {}
+    return rows;
+  }
+  function runOne(job, st, done) {
+    var op = String((job && (job.op || job.aksi || job.action)) || '').toLowerCase().replace(/[^a-z_]/g, '');
+    try {
+      if (op === 'status' || !op) { st.lines.push('ops: ' + ACTIONS.join(', ') + ' · open: ' + Object.keys(OPEN).join(', ')); st.lines.push('autopilot: ' + (autoOn() ? 'ON' : 'OFF')); return done(); }
+      if (op === 'open' || op === 'buka') {
+        var tg = String(job.target || job.ke || '').toLowerCase(), m = OPEN[tg];
+        if (!m) { st.lines.push('target tidak dikenal: ' + esc(tg) + ' (tersedia: ' + Object.keys(OPEN).join(', ') + ')'); st.err = true; return done(); }
+        var el = document.getElementById(m[0]);
+        if (!el) { st.lines.push(m[1] + ': kontrol tidak ditemukan di halaman'); st.err = true; return done(); }
+        el.click(); st.lines.push('dibuka/dijalankan: ' + m[1]); return done();
+      }
+      if (op === 'selftest' || op === 'diag') {
+        if (typeof runDiagnostics !== 'function') { st.lines.push('runDiagnostics tidak tersedia'); st.err = true; return done(); }
+        var pass = 0, fail = [], orig = window.logEvent;
+        try { window.logEvent = function (t, msg) { var s = String(msg || ''); if (/^PASS/.test(s)) pass++; else if (/^FAIL/.test(s)) fail.push(s.slice(6, 70)); try { return orig.apply(this, arguments); } catch (e) {} }; runDiagnostics(); }
+        finally { window.logEvent = orig; }
+        st.lines.push('self-test: ' + pass + ' lolos, ' + fail.length + ' gagal' + (fail.length ? ' → ' + fail.slice(0, 5).join('; ') : '')); if (fail.length) st.err = true; return done();
+      }
+      if (op === 'report' || op === 'laporan') {
+        if (typeof nxRunFullSystemReport !== 'function') { st.lines.push('laporan sistem tidak tersedia'); st.err = true; return done(); }
+        st.lines.push('menyusun laporan sistem…'); var idx = st.lines.length - 1;
+        nxRunFullSystemReport({ fresh: true }).then(function (r) { st.lines[idx] = String((r && r.text) || 'kosong').split('\n').slice(0, 14).join(' ⏎ ').slice(0, 900); done(); }, function (e) { st.lines[idx] = 'laporan gagal: ' + esc(e && e.message || e); st.err = true; done(); });
+        return;
+      }
+      if (op === 'otf') { var o = typeof nxOtfAssessment === 'function' ? nxOtfAssessment() : null; st.lines.push(o ? 'OTF skor ' + (o.score == null ? '—' : o.score + '%') + ' · ' + o.status + ' · ' + esc(o.reason) : 'penilaian OTF tidak tersedia'); return done(); }
+      if (op === 'integrity' || op === 'modules') { var rr = modules(); st.lines.push(rr.length ? rr.join(' | ') : 'NexusIntegrity tidak tersedia'); if (!rr.length) st.err = true; return done(); }
+      if (op === 'autopilot') {
+        if (!window.NexusDeckAI) { st.lines.push('Deck tidak tersedia'); st.err = true; return done(); }
+        if (job.value !== undefined) window.NexusDeckAI.autopilot(!!job.value); st.lines.push('autopilot: ' + (window.NexusDeckAI.autopilot() ? 'ON' : 'OFF')); return done();
+      }
+      st.lines.push('op tidak dikenal: ' + esc(op) + ' (tersedia: ' + ACTIONS.join(', ') + ')'); st.err = true; done();
+    } catch (e) { st.lines.push(esc(op) + ' gagal: ' + esc(e && e.message || e)); st.err = true; done(); }
+  }
+  function render(st) {
+    var cls = st.err ? 'nxc-err' : (st.state === 'wait' ? 'nxc-wait' : 'nxc-ok');
+    var head = st.state === 'wait' ? 'MENUNGGU IZIN' : (st.err ? 'SEBAGIAN GAGAL' : 'SELESAI');
+    return '<div class="nxc-card ' + cls + '" data-nxc-key="' + st.key + '"><div class="nxc-h"><b>NEXUS CONTROL</b><span>' + head + '</span></div>' +
+      st.lines.map(function (l) { return '<div class="nxc-l">' + l + '</div>'; }).join('') +
+      (st.state === 'wait' ? '<button type="button" class="nxc-run" data-nxc-run="' + st.key + '">Izinkan &amp; jalankan</button>' : '') + '</div>';
+  }
+  function patch(st) { try { [].forEach.call(document.querySelectorAll('[data-nxc-key="' + st.key + '"]'), function (n) { n.outerHTML = render(st); }); } catch (e) {} }
+  function exec(st) {
+    st.state = 'run'; st.lines = []; st.err = false; var pending = st.jobs.length;
+    st.jobs.forEach(function (j) { runOne(j, st, function () { if (--pending <= 0) { st.state = 'done'; patch(st); } }); });
+    if (pending > 0) patch(st);
+  }
+  window.__nxcFence = function (code) {
+    var key = String(code || '').trim();
+    if (cache[key]) return render(cache[key]);
+    var jobs = parse(key);
+    var st = cache[key] = { key: 'c' + (++seq), jobs: jobs || [], lines: [], err: false, state: 'done', code: key };
+    if (!jobs) { st.err = true; st.lines = ['JSON nexusctl tidak valid. Contoh: {"op":"open","target":"lab"} atau [{"op":"selftest"},{"op":"otf"}]']; return render(st); }
+    if (!autoOn()) { st.state = 'wait'; st.lines = jobs.map(function (j) { return 'siap: ' + esc(JSON.stringify(j).slice(0, 120)); }); return render(st); }
+    st.state = 'run'; st.lines = ['menjalankan…']; setTimeout(function () { exec(st); }, 60);
+    return render(st);
+  };
+  document.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest && ev.target.closest('[data-nxc-run]'); if (!b) return;
+    var k = b.getAttribute('data-nxc-run');
+    Object.keys(cache).forEach(function (c) { if (cache[c].key === k) exec(cache[c]); });
+  });
+  window.__nxcHint = function (en) {
+    var ops = 'open{target:' + Object.keys(OPEN).join('|') + '} | selftest | report | otf | integrity | modules | status | autopilot{value?}';
+    return en
+      ? '\n\nNEXUS CONTROL (council may operate the app): use a ```nexusctl block with JSON {"op":...} or an array [{...}] (max 6, no other text inside). Ops: ' + ops + '. Executed once, only while Autopilot is ON. Report ONLY what the result card shows; never invent outcomes.'
+      : '\n\nNEXUS CONTROL (Dewan boleh mengoperasikan aplikasi): gunakan blok ```nexusctl berisi JSON {"op":...} atau array [{...}] (maks 6, tanpa teks lain di dalamnya). Op: ' + ops + '. Dijalankan sekali, hanya saat Autopilot ON. Laporkan HANYA yang tampil di kartu hasil; jangan mengarang hasil.';
+  };
+  window.NexusControl = { version: '1.0.0', ops: ACTIONS, targets: Object.keys(OPEN), run: function (job) { var st = { key: 'x' + (++seq), lines: [], err: false, state: 'done' }; return new Promise(function (res) { runOne(job, st, function () { res({ ok: !st.err, lines: st.lines }); }); }); } };
+  var css = document.createElement('style');
+  css.textContent = '.nxc-card{margin:.6rem 0;padding:.65rem .8rem;border-radius:12px;border:1px solid rgba(110,200,255,.35);background:rgba(10,24,44,.55);font:400 .78rem var(--mono,monospace)}.nxc-h{display:flex;justify-content:space-between;gap:.6rem;margin-bottom:.35rem;letter-spacing:.08em}.nxc-h span{opacity:.8}.nxc-l{opacity:.9;line-height:1.45;word-break:break-word;padding:.1rem 0}.nxc-err{border-color:rgba(255,120,120,.55)}.nxc-wait{border-color:rgba(255,200,90,.55)}.nxc-run{margin-top:.5rem;padding:.4rem .8rem;border-radius:99px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer}';
+  document.head.appendChild(css);
+})();
+</script>
+
 </body>
 </html>
