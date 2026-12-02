@@ -6668,6 +6668,11 @@ function nxIntegrityFacts(T) {
     out.push(T('catatan-modul: status OK/STABLE = kode termuat + checksum cocok (bukti integritas kode, bukan klaim seluruh fitur sudah diuji end-to-end); modul yang tercantum dengan status OK BOLEH dilaporkan sebagai "termuat & terverifikasi checksum"; modul yang TIDAK tercantum = TAK DIKETAHUI, bukan 0%; dilarang mengubah status ini menjadi klaim "100% siap produksi/OTF" tanpa bukti uji terpisah',
                'module-note: OK/STABLE = code loaded + checksum matches (code-integrity evidence, not a claim that every feature was end-to-end tested); modules listed as OK MAY be reported as "loaded & checksum-verified"; modules NOT listed = UNKNOWN, not 0%; do not turn this into a "100% production/OTF ready" claim without separate test evidence'));
     try {
+      const L = window.__nxcLog || [];
+      out.push('KONTROL-DEWAN: nexusctl aktif' + (window.NexusControl ? ' (target=' + window.NexusControl.targets.length + ', op=' + window.NexusControl.ops.join('/') + ')' : '') + '; autopilot=' + (window.NexusDeckAI && window.NexusDeckAI.autopilot() ? 'ON' : 'OFF') +
+               (L.length ? '; HASIL-NEXUSCTL-TERAKHIR (' + L[L.length - 1].t + '): ' + L[L.length - 1].text.slice(0, 500) : '; belum ada hasil nexusctl di sesi ini (minta Dewan menjalankan blok nexusctl bila butuh data langsung)'));
+    } catch (e) {}
+    try {
       const o = nxOtfAssessment();
       out.push('OTF-SKOR-TERUKUR: ' + (o.score == null ? 'TAK DIKETAHUI' : o.score + '%') + ' · status=' + o.status + ' · alasan=' + o.reason +
                ' (dihitung deterministik: 50% fungsional + 30% produksi + 20% self-test; ambang GO 75%; ini SATU-SATUNYA angka OTF yang sah)');
@@ -22808,10 +22813,14 @@ html body #instruments {
     echo: ['nx10-echo-btn', 'Temporal Echo'], capsule: ['nx10-capsule-btn', 'Export Nexus Capsule'], settings: ['settings-btn', 'Settings/Providers'],
     multiagent: ['multiagent-btn', 'Multi-Agent Panel'], deck: ['nxd-orb', 'Command Deck (LBC/EADI)'], avatar: ['avatar-btn', 'Panggung Avatar'],
     theme: ['theme-btn', 'Tema'], telemetry: ['toggle-telemetry-btn', 'Telemetri'], intel: ['nx9-chip', 'Intel sesi'],
-    compile: ['compile-only-btn', 'Compile tanpa kirim'], heal: ['heal-btn', 'Auto-Heal'], sample: ['sample-btn', 'Sample prompt'], attach: ['nx35-attach', 'Lampirkan file']
+    compile: ['compile-only-btn', 'Compile tanpa kirim'], simulate: ['compile-only-btn', 'Simulate (compile tanpa kirim)'], heal: ['heal-btn', 'Auto-Heal'], recalibrate: ['heal-btn', 'Recalibrate (Auto-Heal)'], sample: ['sample-btn', 'Sample prompt'], seed: ['sample-btn', 'Inject Seed'], swarm: ['multiagent-btn', 'Cognitive Swarm'], attach: ['nx35-attach', 'Lampirkan file'],
+    palette: ['@button[title^="Palet perintah"]', 'Palet perintah'], voice: ['nx35-mic', 'Dikte suara'], audio: ['audio-toggle-btn', 'Audio Engine'], avatarvoice: ['avatar-voice-btn', 'Suara Avatar'], localbrain: ['local-brain-btn', 'Local Brain'], readlast: ['@button[title^="Avatar membacakan"]', 'Avatar membacakan jawaban terakhir']
   };
   var ACTIONS = ['status', 'open', 'selftest', 'report', 'otf', 'integrity', 'modules', 'autopilot'];
   var cache = {}, seq = 0;
+  var LOG = window.__nxcLog = window.__nxcLog || [];
+  function live() { try { return typeof isGenerating !== 'undefined' && !!isGenerating; } catch (e) { return false; } }
+  function plain(h) { return String(h).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"'); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function autoOn() { try { return !window.NexusDeckAI || window.NexusDeckAI.autopilot() !== false; } catch (e) { return true; } }
   function parse(code) {
@@ -22833,7 +22842,7 @@ html body #instruments {
       if (op === 'open' || op === 'buka') {
         var tg = String(job.target || job.ke || '').toLowerCase(), m = OPEN[tg];
         if (!m) { st.lines.push('target tidak dikenal: ' + esc(tg) + ' (tersedia: ' + Object.keys(OPEN).join(', ') + ')'); st.err = true; return done(); }
-        var el = document.getElementById(m[0]);
+        var el = m[0].charAt(0) === '@' ? document.querySelector(m[0].slice(1)) : document.getElementById(m[0]);
         if (!el) { st.lines.push(m[1] + ': kontrol tidak ditemukan di halaman'); st.err = true; return done(); }
         el.click(); st.lines.push('dibuka/dijalankan: ' + m[1]); return done();
       }
@@ -22867,9 +22876,34 @@ html body #instruments {
       (st.state === 'wait' ? '<button type="button" class="nxc-run" data-nxc-run="' + st.key + '">Izinkan &amp; jalankan</button>' : '') + '</div>';
   }
   function patch(st) { try { [].forEach.call(document.querySelectorAll('[data-nxc-key="' + st.key + '"]'), function (n) { n.outerHTML = render(st); }); } catch (e) {} }
+  function record(st) {
+    try {
+      var sum = st.lines.map(plain).join(' | ').slice(0, 1500);
+      LOG.push({ t: new Date().toISOString(), ok: !st.err, text: sum }); while (LOG.length > 6) LOG.shift();
+      if (st.live) follow(sum);
+    } catch (e) {}
+  }
+  /* Loop tertutup: hasil kontrol dikirim balik ke Dewan SATU kali per permintaan pengguna (anti-loop). */
+  function follow(sum) {
+    var tries = 0, iv = setInterval(function () {
+      if (++tries > 200) return clearInterval(iv);
+      try {
+        if (live()) return;
+        clearInterval(iv);
+        var last = (window.chatHistory || (typeof chatHistory !== 'undefined' ? chatHistory : [])).filter(function (m) { return m.role === 'user'; }).pop();
+        if (last && String(last.content || '').indexOf('[HASIL-NEXUSCTL]') === 0) return;
+        if (typeof multiAgentMode !== 'undefined' && multiAgentMode) return;
+        var inp = document.getElementById('chat-input') || document.querySelector('textarea'), sb = document.getElementById('send-btn');
+        if (!inp || !sb || inp.value.trim()) return;
+        inp.value = '[HASIL-NEXUSCTL] ' + sum + '\nDasarkan HANYA pada hasil aplikasi di atas, jawab permintaan pengguna sebelumnya secara ringkas dan akurat. Jangan membuat blok nexusctl lagi.';
+        sb.click();
+        setTimeout(function () { var u = document.querySelectorAll('article.thought.user'); var n = u[u.length - 1]; var f = n && n.querySelector('.flow'); if (f && /^\[HASIL-NEXUSCTL\]/.test(f.textContent)) f.textContent = '⚙ Hasil kontrol aplikasi dikirim ke Dewan'; }, 150);
+      } catch (e) { clearInterval(iv); }
+    }, 300);
+  }
   function exec(st) {
     st.state = 'run'; st.lines = []; st.err = false; var pending = st.jobs.length;
-    st.jobs.forEach(function (j) { runOne(j, st, function () { if (--pending <= 0) { st.state = 'done'; patch(st); } }); });
+    st.jobs.forEach(function (j) { runOne(j, st, function () { if (--pending <= 0) { st.state = 'done'; patch(st); record(st); } }); });
     if (pending > 0) patch(st);
   }
   window.__nxcFence = function (code) {
@@ -22878,7 +22912,9 @@ html body #instruments {
     var jobs = parse(key);
     var st = cache[key] = { key: 'c' + (++seq), jobs: jobs || [], lines: [], err: false, state: 'done', code: key };
     if (!jobs) { st.err = true; st.lines = ['JSON nexusctl tidak valid. Contoh: {"op":"open","target":"lab"} atau [{"op":"selftest"},{"op":"otf"}]']; return render(st); }
-    if (!autoOn()) { st.state = 'wait'; st.lines = jobs.map(function (j) { return 'siap: ' + esc(JSON.stringify(j).slice(0, 120)); }); return render(st); }
+    if (!live()) { st.state = 'wait'; st.lines = ['blok dari riwayat — tidak dijalankan ulang otomatis'].concat(jobs.map(function (j) { return 'siap: ' + esc(JSON.stringify(j).slice(0, 120)); })); return render(st); }
+    st.live = true;
+    if (!autoOn()) { st.live = false; st.state = 'wait'; st.lines = jobs.map(function (j) { return 'siap: ' + esc(JSON.stringify(j).slice(0, 120)); }); return render(st); }
     st.state = 'run'; st.lines = ['menjalankan…']; setTimeout(function () { exec(st); }, 60);
     return render(st);
   };
