@@ -1,5 +1,5 @@
 
-// nexus.omni-core.v3.js — HARDENED EDITION v3.2.1 (FINAL)
+// nexus.omni-core.v3.js — HARDENED EDITION v3.2.2 (SELF-SUFFICIENT + FALLBACK CORE)
 // NO eval, NO Function, NO execution of analyzed code.
 // ---------------------------------------------------------------
 (() => {
@@ -8,7 +8,7 @@
   // =====================================================
   // [0] CONSTANTS
   // =====================================================
-  const V3              = '3.2.1-ULTIMATE-HARDENED-FINAL';
+  const V3              = '3.2.2-ULTIMATE-HARDENED-SELFSUFF';
   const MAX_DEPTH       = 12;
   const MAX_BYTES       = 512 * 1024;
   const MAX_RECURS      = 2;
@@ -17,9 +17,101 @@
   const MAX_CONCAT_ITER = 20;
   const MAX_NESTED      = 6;
 
-  const CORE = (typeof window !== 'undefined' && window.NexusOmniCore)
-             || (typeof globalThis !== 'undefined' && globalThis.NexusOmniCore);
-  if (!CORE) throw new Error('NexusOmniCore v2.0 required');
+  /* ── Self-sufficient CORE (v3.2.2): use host NexusOmniCore if present & complete,
+     otherwise install a strong static fallback so V3 never throws and still
+     produces useful TSI/findings from its own rules (ZERO REGRESSION). */
+  function buildFallbackCore() {
+    const WEIGHT = {
+      eval_call: 18, function_ctor: 16, constructor_constructor: 20,
+      timer_string_exec: 10, atob: 6, from_charcode: 5, high_entropy_base64: 8,
+      keylogger: 14, keypress_hook: 10, form_access: 6, input_read: 9,
+      clipboard_read: 10, cookie_assign: 5, localstorage_write: 4,
+      fetch: 3, xhr_new: 4, websocket: 5, beacon: 8, image_beacon: 8,
+      innerHTML_assign: 8, outerHTML_assign: 8, insertAdjacentHTML: 8,
+      document_write: 6, script_injection: 14, proto_assign: 10,
+      proto_dunder: 12, symbol_primitive: 6, webrtc: 7, service_worker_register: 10,
+      wasm_instantiate: 12, worker_new: 5, crypto_subtle: 4, geolocation_get: 6
+    };
+    function scoreFindings(findings) {
+      let oi = 0, ei = 0, ne = 0, sm = 0;
+      for (const f of findings || []) {
+        const w = WEIGHT[f.tag] || (f.weight || 3);
+        const sev = String(f.severity || '').toLowerCase();
+        const mult = sev === 'critical' ? 1.4 : sev === 'high' ? 1.15 : 1;
+        const pts = Math.min(25, Math.round(w * mult));
+        if (/eval|function|constructor|timer|wasm|worker|script_inj/.test(f.tag || '')) oi += pts;
+        else if (/fetch|xhr|websocket|beacon|image_beacon|webrtc/.test(f.tag || '')) ei += pts;
+        else if (/keylog|form|input|clipboard|cookie|storage|geo/.test(f.tag || '')) ne += pts;
+        else sm += pts;
+      }
+      return {
+        OI: Math.min(100, oi), EI: Math.min(100, ei),
+        NE: Math.min(100, ne), SM: Math.min(100, sm)
+      };
+    }
+    function analyzeAndNeutralize(threatType, payload) {
+      const code = String(payload == null ? '' : payload);
+      const findings = [];
+      const pats = [
+        { tag: 'eval_call', re: /\beval\s*\(/gi, severity: 'critical', cwe: 'CWE-95', weight: 18 },
+        { tag: 'function_ctor', re: /\b(?:new\s+)?Function\s*\(/gi, severity: 'critical', cwe: 'CWE-95', weight: 16 },
+        { tag: 'constructor_constructor', re: /\.constructor\s*\.\s*constructor\b/gi, severity: 'critical', cwe: 'CWE-95', weight: 20 },
+        { tag: 'timer_string_exec', re: /\bset(?:Timeout|Interval)\s*\(\s*['"`]/gi, severity: 'high', cwe: 'CWE-95', weight: 10 },
+        { tag: 'atob', re: /\batob\s*\(/gi, severity: 'medium', cwe: 'CWE-116', weight: 6 },
+        { tag: 'from_charcode', re: /String\s*\.\s*from(?:CharCode|CodePoint)\s*\(/gi, severity: 'medium', cwe: 'CWE-116', weight: 5 },
+        { tag: 'keylogger', re: /(?:keydown|keypress|keyup|keyCode)[^;]{0,60}(?:fetch|XMLHttpRequest|sendBeacon)/gi, severity: 'high', cwe: 'CWE-359', weight: 14 },
+        { tag: 'innerHTML_assign', re: /\.innerHTML\s*=/gi, severity: 'high', cwe: 'CWE-79', weight: 8 },
+        { tag: 'script_injection', re: /createElement\s*\(\s*['"]script['"]\s*\)/gi, severity: 'critical', cwe: 'CWE-79', weight: 14 },
+        { tag: 'proto_dunder', re: /\b__proto__\b/gi, severity: 'high', cwe: 'CWE-1321', weight: 12 },
+        { tag: 'beacon', re: /navigator\s*\.\s*sendBeacon\s*\(/gi, severity: 'high', cwe: 'CWE-201', weight: 8 },
+        { tag: 'wasm_instantiate', re: /WebAssembly\s*\.\s*(?:instantiate|compile)/gi, severity: 'high', cwe: 'CWE-829', weight: 12 },
+        { tag: 'fetch', re: /\bfetch\s*\(/gi, severity: 'low', cwe: 'CWE-201', weight: 3 },
+        { tag: 'websocket', re: /new\s+WebSocket\s*\(/gi, severity: 'medium', cwe: 'CWE-201', weight: 5 }
+      ];
+      for (const p of pats) {
+        const m = code.match(p.re);
+        if (m && m.length) {
+          findings.push({
+            category: 'V3-FALLBACK', tag: p.tag, cwe: p.cwe, severity: p.severity,
+            count: m.length, weight: p.weight,
+            samples: m.slice(0, 2).map(v => ({ value: String(v).slice(0, 80), index: 0 }))
+          });
+        }
+      }
+      const vb = scoreFindings(findings);
+      const TSI = Math.round(vb.OI * 0.30 + vb.EI * 0.25 + vb.NE * 0.25 + vb.SM * 0.20);
+      let status = TSI >= 70 ? 'MALICIOUS' : TSI >= 40 ? 'SUSPICIOUS' : TSI >= 20 ? 'LOW_RISK' : 'CLEAN';
+      return {
+        TSI, status, vectorBreakdown: vb, findings,
+        neutralizationProtocol: findings.length ? [{
+          priority: 'P1',
+          action: 'Fallback static analysis (host NexusOmniCore absent) — ' + findings.length + ' pattern(s)',
+          trigger: 'fallback-core'
+        }] : [],
+        iocs: []
+      };
+    }
+    return Object.freeze({
+      analyzeAndNeutralize,
+      VERSION: '2.0-FALLBACK-V3',
+      analyze: function (t, p) { return analyzeAndNeutralize(t, p); },
+      __fallback: true
+    });
+  }
+
+  let CORE = (typeof window !== 'undefined' && window.NexusOmniCore)
+          || (typeof globalThis !== 'undefined' && globalThis.NexusOmniCore);
+  if (!CORE || typeof CORE.analyzeAndNeutralize !== 'function') {
+    CORE = buildFallbackCore();
+    try {
+      const g = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null);
+      if (g && !g.NexusOmniCore) {
+        Object.defineProperty(g, 'NexusOmniCore', {
+          value: CORE, writable: false, enumerable: true, configurable: false
+        });
+      }
+    } catch (_) {}
+  }
 
   // =====================================================
   // [1] UTILITIES
@@ -636,8 +728,8 @@
     const vectors = {
       OI: Math.max(o.OI, d.OI), EI: Math.max(o.EI, d.EI),
       NE: Math.max(o.NE, d.NE), SM: Math.max(o.SM, d.SM),
-    };
-    const TSI = Math.round(
+    }; // mutated later by V3 enrichment (max-merge only)
+    let TSI = Math.round(
       vectors.OI * 0.30 + vectors.EI * 0.25 +
       vectors.NE * 0.25 + vectors.SM * 0.20
     );
@@ -675,6 +767,63 @@
       syntheticTags.add('timer_string_exec');
 
     const chains = analyzeChains(allFindings, syntheticTags);
+
+    // Stage 5b — V3-native score boost (zero regression for strong host CORE;
+    // lifts weak stub/fallback so deobfuscation + extra tags actually matter)
+    (function enrichFromV3Findings() {
+      let oi = 0, ei = 0, ne = 0, sm = 0;
+      const W = {
+        eval_call: 22, function_ctor: 20, constructor_constructor: 24,
+        timer_string_exec: 12, script_injection: 18, keylogger: 16,
+        keypress_hook: 12, clipboard_read: 12, form_harvest: 0,
+        proto_dunder: 14, proto_assign: 12, wasm_instantiate: 14,
+        service_worker_register: 12, beacon: 10, image_beacon: 10,
+        webrtc: 9, innerHTML_assign: 10, outerHTML_assign: 10,
+        insertAdjacentHTML: 10, high_entropy_base64: 8
+      };
+      for (const f of allFindings) {
+        if (!f || !f.tag) continue;
+        const base = W[f.tag] || (typeof f.weight === 'number' ? f.weight : 0);
+        if (!base) continue;
+        const sev = String(f.severity || '').toLowerCase();
+        const mult = sev === 'critical' ? 1.35 : sev === 'high' ? 1.15 : 1;
+        const pts = Math.min(28, Math.round(base * mult * Math.min(3, (f.count || 1))));
+        if (/eval|function|constructor|timer|wasm|worker|script_inj|proto/.test(f.tag)) oi += pts;
+        else if (/fetch|xhr|websocket|beacon|image_beacon|webrtc/.test(f.tag)) ei += pts;
+        else if (/keylog|form|input|clipboard|cookie|storage|geo/.test(f.tag)) ne += pts;
+        else sm += pts;
+      }
+      for (const c of chains) {
+        const s = c.severity || 0;
+        if (s >= 9) { oi += 12; ei += 8; }
+        else if (s >= 7) { oi += 6; ei += 4; }
+      }
+      if (encoded.length) sm += 8;
+      if (wasObfuscated) oi += 6;
+      vectors.OI = Math.min(100, Math.max(vectors.OI, oi));
+      vectors.EI = Math.min(100, Math.max(vectors.EI, ei));
+      vectors.NE = Math.min(100, Math.max(vectors.NE, ne));
+      vectors.SM = Math.min(100, Math.max(vectors.SM, sm));
+    })();
+    // recompute TSI after enrichment
+    TSI = Math.round(
+      vectors.OI * 0.30 + vectors.EI * 0.25 +
+      vectors.NE * 0.25 + vectors.SM * 0.20
+    );
+    // Severity floor: critical/high volume must not stay LOW_RISK
+    (function severityFloor() {
+      let crit = 0, high = 0;
+      for (const f of allFindings) {
+        const s = String(f && f.severity || '').toLowerCase();
+        if (s === 'critical') crit++;
+        else if (s === 'high') high++;
+      }
+      if (crit >= 2) TSI = Math.max(TSI, 72);
+      else if (crit >= 1 && high >= 1) TSI = Math.max(TSI, 58);
+      else if (crit >= 1) TSI = Math.max(TSI, 48);
+      else if (high >= 2) TSI = Math.max(TSI, 42);
+      if (chains.some(c => (c.severity || 0) >= 9)) TSI = Math.max(TSI, 70);
+    })();
 
     // Stage 6 — status
     let status = TSI >= 70 ? 'MALICIOUS'
