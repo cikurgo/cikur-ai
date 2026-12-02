@@ -575,6 +575,7 @@
   };
 
   function installTierOverride() {
+    if (root.__nxTierBlocked) return false;
     var I = root.NexusIntegrity;
     if (!I || typeof I.verdict !== 'function') {
       log('Tier', 'skip — NexusIntegrity belum siap');
@@ -687,13 +688,15 @@
       log('Tier', 'override LIVE LBC/Aku/OmniGuard/Deck · Architect→PARTIAL (shadow)');
       return true;
     } catch (e3) {
-      log('Tier', 'tier override gagal: ' + (e3 && e3.message || e3));
+      root.__nxTierBlocked = true;
+      log('Tier', 'tier override dilewati (NexusIntegrity read-only, tier bawaan modul dipakai): ' + (e3 && e3.message || e3));
       return false;
     }
   }
 
   // Persistent re-apply + locked getter: other modules re-freeze / re-assign NexusIntegrity
   function ensureTierOverride() {
+    if (root.__nxTierBlocked) return;
     try {
       var I = root.NexusIntegrity;
       if (!I) return;

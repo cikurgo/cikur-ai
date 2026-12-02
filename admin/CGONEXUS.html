@@ -6535,8 +6535,7 @@ async function nxRunFullSystemReport(opts) {
 
 /** Intercept: jika user meminta uji sistem, jalankan laporan nyata lalu tampilkan; kembalikan true jika sudah ditangani. */
 async function nxTryHandleSystemCommand(userText) {
-  const nxOtf = nxIsOtfScoreIntent(userText);
-  if (!nxOtf && !nxIsSystemTestIntent(userText)) return false;
+  if (!nxIsSystemTestIntent(userText)) return false;
   try {
     if (typeof showToast === 'function') showToast('Menjalankan uji sistem penuh…', 2200, false);
   } catch (e) {}
@@ -6552,13 +6551,13 @@ async function nxTryHandleSystemCommand(userText) {
     }
   } catch (e) {}
 
-  const res = nxOtf ? { ok: true, text: nxOtfAnswer(userText) } : await nxRunFullSystemReport({ fresh: true });
+  const res = await nxRunFullSystemReport({ fresh: true });
   const body = res && res.text ? res.text : 'Laporan tidak tersedia.';
 
   // Suntik ke UI sebagai pesan sistem / assistant lokal (tanpa API call)
   try {
     if (typeof addMessageToUI === 'function') {
-      addMessageToUI('ai', nxOtf ? body : '```\n' + body + '\n```\n\nLaporan di atas dihasilkan **lokal di browser** (runDiagnostics + NexusIntegrity.reportAsync). Dewan AI tidak dipanggil untuk pertanyaan ini agar tidak ada invent status.');
+      addMessageToUI('ai', '```\n' + body + '\n```\n\nLaporan di atas dihasilkan **lokal di browser** (runDiagnostics + NexusIntegrity.reportAsync). Dewan AI tidak dipanggil untuk pertanyaan ini agar tidak ada invent status.');
     }
     if (typeof chatHistory !== 'undefined' && Array.isArray(chatHistory)) {
       chatHistory.push({ role: 'assistant', content: body });
@@ -22503,6 +22502,7 @@ html body #instruments {
   };
 
   function installTierOverride() {
+    if (root.__nxTierBlocked) return false;
     var I = root.NexusIntegrity;
     if (!I || typeof I.verdict !== 'function') {
       log('Tier', 'skip — NexusIntegrity belum siap');
@@ -22615,13 +22615,15 @@ html body #instruments {
       log('Tier', 'override LIVE LBC/Aku/OmniGuard/Deck · Architect→PARTIAL (shadow)');
       return true;
     } catch (e3) {
-      log('Tier', 'tier override gagal: ' + (e3 && e3.message || e3));
+      root.__nxTierBlocked = true;
+      log('Tier', 'tier override dilewati (NexusIntegrity read-only, tier bawaan modul dipakai): ' + (e3 && e3.message || e3));
       return false;
     }
   }
 
   // Persistent re-apply + locked getter: other modules re-freeze / re-assign NexusIntegrity
   function ensureTierOverride() {
+    if (root.__nxTierBlocked) return;
     try {
       var I = root.NexusIntegrity;
       if (!I) return;
