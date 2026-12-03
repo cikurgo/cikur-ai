@@ -1,5 +1,6 @@
+
 /*! ═══════════════════════════════════════════════════════════════════
- *  NEXUS PRODUCTION UPGRADE v1.0.0 — penutupan celah kesiapan produksi klien
+ *  NEXUS PRODUCTION UPGRADE v1.0.1 — penutupan celah kesiapan produksi klien
  *  ─────────────────────────────────────────────────────────────────
  *  Aditif, idempoten, non-breaking. Menutup celah yang membuat modul
  *  PARTIAL/FRAMEWORK pada audit dewan, SECARA NYATA di lingkup klien:
@@ -25,7 +26,7 @@
   if (root.__nxProdUpgrade) return;
   root.__nxProdUpgrade = 1;
 
-  var VERSION = '1.0.0';
+  var VERSION = '1.0.1';
   var IDB_VAULT = 'nx-lbc-local-vault';
   var IDB_ID = 'nx-aku-device-id';
   var STORE = 'blocks';
@@ -379,13 +380,11 @@
     };
 
     /* NexusAku sering di-freeze oleh sentinel (Object.freeze).
-       Non-strict assignment gagal diam-diam → selalu siapkan shadow wrapper. */
+       Non-strict assignment gagal diam-diam → defineProperty + shadow wrapper. */
     var attached = false;
     try {
-      // Attempt direct (works if not frozen / strict throws)
       A.DeviceIdentity = DeviceIdentity;
       A.__productionUpgrade = VERSION;
-      // Verify it stuck
       if (A.DeviceIdentity && A.DeviceIdentity.__nxProd) {
         attached = true;
         log('Aku', 'DeviceIdentity terpasang (direct)');
@@ -394,8 +393,19 @@
 
     if (!attached) {
       try {
+        Object.defineProperty(A, 'DeviceIdentity', {
+          value: DeviceIdentity, writable: false, enumerable: true, configurable: true
+        });
+        if (A.DeviceIdentity && A.DeviceIdentity.__nxProd) {
+          attached = true;
+          log('Aku', 'DeviceIdentity terpasang (defineProperty)');
+        }
+      } catch (eDef) {}
+    }
+
+    if (!attached) {
+      try {
         var wrapped = {};
-        // Copy existing own properties (including non-enumerable if possible)
         Object.getOwnPropertyNames(A).forEach(function (k) {
           try { wrapped[k] = A[k]; } catch (x) {}
         });
@@ -407,7 +417,6 @@
         } catch (e2) {
           root.NexusAku = wrapped;
         }
-        // Final verify
         if (root.NexusAku && root.NexusAku.DeviceIdentity && root.NexusAku.DeviceIdentity.__nxProd) {
           attached = true;
           log('Aku', 'DeviceIdentity terpasang via shadow wrapper (NexusAku frozen)');
@@ -417,7 +426,6 @@
       }
     }
 
-    // Fallback: attach to a well-known global so tests can still find it even if host is overwritten
     try {
       root.__NexusDeviceIdentity = DeviceIdentity;
     } catch (e) {}
@@ -850,9 +858,17 @@
     };
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () { setTimeout(boot, 800); });
+  /* Guard: browser-only boot (aman di Node/CI — tidak reference document) */
+  if (typeof document !== 'undefined' && document) {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', function () { setTimeout(boot, 800); });
+    } else {
+      setTimeout(boot, 800);
+    }
+  } else if (typeof setTimeout === 'function') {
+    /* non-DOM environment: still install APIs, skip DOM-tied retries timing */
+    setTimeout(boot, 0);
   } else {
-    setTimeout(boot, 800);
+    boot();
   }
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);

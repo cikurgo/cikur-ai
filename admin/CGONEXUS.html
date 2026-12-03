@@ -16115,7 +16115,7 @@ if (!op) {
 })();
 </script>
 <script id="nx-omni-core-v3">
-// nexus.omni-core.v3.js — HARDENED EDITION v3.2.1 (FINAL)
+// nexus.omni-core.v3.js — HARDENED EDITION v3.2.3 (SELF-SUFFICIENT, conservative)
 // NO eval, NO Function, NO execution of analyzed code.
 // ---------------------------------------------------------------
 (() => {
@@ -16124,7 +16124,7 @@ if (!op) {
   // =====================================================
   // [0] CONSTANTS
   // =====================================================
-  const V3              = '3.2.1-ULTIMATE-HARDENED-FINAL';
+  const V3              = '3.2.3-HARDENED-SELFSUFF';
   const MAX_DEPTH       = 12;
   const MAX_BYTES       = 512 * 1024;
   const MAX_RECURS      = 2;
@@ -16133,9 +16133,84 @@ if (!op) {
   const MAX_CONCAT_ITER = 20;
   const MAX_NESTED      = 6;
 
-  const CORE = (typeof window !== 'undefined' && window.NexusOmniCore)
-             || (typeof globalThis !== 'undefined' && globalThis.NexusOmniCore);
-  if (!CORE) throw new Error('NexusOmniCore v2.0 required');
+  /* v3.2.3: self-sufficient — no hard throw if host NexusOmniCore missing.
+     Prefer host CORE when present; otherwise install lightweight fallback.
+     ZERO REGRESSION when host CORE exists. */
+  function buildFallbackCore() {
+    function analyzeAndNeutralize(threatType, payload) {
+      const code = String(payload == null ? '' : payload);
+      const findings = [];
+      const pats = [
+        { tag: 'eval_call', re: /\beval\s*\(/gi, severity: 'critical', cwe: 'CWE-95', weight: 18 },
+        { tag: 'function_ctor', re: /\b(?:new\s+)?Function\s*\(/gi, severity: 'critical', cwe: 'CWE-95', weight: 16 },
+        { tag: 'constructor_constructor', re: /\.constructor\s*\.\s*constructor\b/gi, severity: 'critical', cwe: 'CWE-95', weight: 20 },
+        { tag: 'timer_string_exec', re: /\bset(?:Timeout|Interval)\s*\(\s*['"`]/gi, severity: 'high', cwe: 'CWE-95', weight: 10 },
+        { tag: 'atob', re: /\batob\s*\(/gi, severity: 'medium', cwe: 'CWE-116', weight: 6 },
+        { tag: 'from_charcode', re: /String\s*\.\s*from(?:CharCode|CodePoint)\s*\(/gi, severity: 'medium', cwe: 'CWE-116', weight: 5 },
+        { tag: 'keylogger', re: /(?:keydown|keypress|keyup|keyCode)[^;]{0,60}(?:fetch|XMLHttpRequest|sendBeacon)/gi, severity: 'high', cwe: 'CWE-359', weight: 14 },
+        { tag: 'innerHTML_assign', re: /\.innerHTML\s*=/gi, severity: 'high', cwe: 'CWE-79', weight: 8 },
+        { tag: 'script_injection', re: /createElement\s*\(\s*['"]script['"]\s*\)/gi, severity: 'critical', cwe: 'CWE-79', weight: 14 },
+        { tag: 'proto_dunder', re: /\b__proto__\b/gi, severity: 'high', cwe: 'CWE-1321', weight: 12 },
+        { tag: 'beacon', re: /navigator\s*\.\s*sendBeacon\s*\(/gi, severity: 'high', cwe: 'CWE-201', weight: 8 },
+        { tag: 'wasm_instantiate', re: /WebAssembly\s*\.\s*(?:instantiate|compile)/gi, severity: 'high', cwe: 'CWE-829', weight: 12 },
+        { tag: 'fetch', re: /\bfetch\s*\(/gi, severity: 'low', cwe: 'CWE-201', weight: 3 },
+        { tag: 'websocket', re: /new\s+WebSocket\s*\(/gi, severity: 'medium', cwe: 'CWE-201', weight: 5 }
+      ];
+      for (const p of pats) {
+        const m = code.match(p.re);
+        if (m && m.length) {
+          findings.push({
+            category: 'V3-FALLBACK', tag: p.tag, cwe: p.cwe, severity: p.severity,
+            count: m.length, weight: p.weight,
+            samples: m.slice(0, 2).map(v => ({ value: String(v).slice(0, 80), index: 0 }))
+          });
+        }
+      }
+      let oi = 0, ei = 0, ne = 0, sm = 0;
+      for (const f of findings) {
+        const w = f.weight || 3;
+        const mult = f.severity === 'critical' ? 1.3 : f.severity === 'high' ? 1.1 : 1;
+        const pts = Math.min(22, Math.round(w * mult));
+        if (/eval|function|constructor|timer|wasm|script_inj|proto/.test(f.tag)) oi += pts;
+        else if (/fetch|xhr|websocket|beacon|webrtc/.test(f.tag)) ei += pts;
+        else if (/keylog|form|input|clipboard|cookie|storage|geo/.test(f.tag)) ne += pts;
+        else sm += pts;
+      }
+      const vb = { OI: Math.min(100, oi), EI: Math.min(100, ei), NE: Math.min(100, ne), SM: Math.min(100, sm) };
+      const TSI = Math.round(vb.OI * 0.30 + vb.EI * 0.25 + vb.NE * 0.25 + vb.SM * 0.20);
+      const status = TSI >= 70 ? 'MALICIOUS' : TSI >= 40 ? 'SUSPICIOUS' : TSI >= 20 ? 'LOW_RISK' : 'CLEAN';
+      return {
+        TSI, status, vectorBreakdown: vb, findings,
+        neutralizationProtocol: findings.length ? [{
+          priority: 'P1',
+          action: 'Fallback static analysis (host NexusOmniCore absent) — ' + findings.length + ' pattern(s)',
+          trigger: 'fallback-core'
+        }] : [],
+        iocs: []
+      };
+    }
+    return Object.freeze({
+      analyzeAndNeutralize,
+      VERSION: '2.0-FALLBACK-V3',
+      analyze: function (t, p) { return analyzeAndNeutralize(t, p); },
+      __fallback: true
+    });
+  }
+
+  let CORE = (typeof window !== 'undefined' && window.NexusOmniCore)
+          || (typeof globalThis !== 'undefined' && globalThis.NexusOmniCore);
+  if (!CORE || typeof CORE.analyzeAndNeutralize !== 'function') {
+    CORE = buildFallbackCore();
+    try {
+      const g = typeof window !== 'undefined' ? window
+             : (typeof globalThis !== 'undefined' ? globalThis : null);
+      if (g && !g.NexusOmniCore) {
+        Object.defineProperty(g, 'NexusOmniCore', {
+          value: CORE, writable: false, enumerable: true, configurable: false
+        });
+      }
+    } catch (_) {}
+  }
 
   // =====================================================
   // [1] UTILITIES
@@ -16753,7 +16828,7 @@ if (!op) {
       OI: Math.max(o.OI, d.OI), EI: Math.max(o.EI, d.EI),
       NE: Math.max(o.NE, d.NE), SM: Math.max(o.SM, d.SM),
     };
-    const TSI = Math.round(
+    let TSI = Math.round(
       vectors.OI * 0.30 + vectors.EI * 0.25 +
       vectors.NE * 0.25 + vectors.SM * 0.20
     );
@@ -16791,6 +16866,57 @@ if (!op) {
       syntheticTags.add('timer_string_exec');
 
     const chains = analyzeChains(allFindings, syntheticTags);
+
+    // Stage 5b — light enrichment from V3 findings (max-merge only; no status floor)
+    (function enrichFromV3Findings() {
+      let oi = 0, ei = 0, ne = 0, sm = 0;
+      const W = {
+        eval_call: 18, function_ctor: 16, constructor_constructor: 20,
+        timer_string_exec: 10, script_injection: 16, keylogger: 14,
+        keypress_hook: 10, clipboard_read: 10, proto_dunder: 12,
+        proto_assign: 10, wasm_instantiate: 12, service_worker_register: 10,
+        beacon: 8, image_beacon: 8, webrtc: 7, innerHTML_assign: 8,
+        outerHTML_assign: 8, insertAdjacentHTML: 8, high_entropy_base64: 6
+      };
+      for (const f of allFindings) {
+        if (!f || !f.tag) continue;
+        const base = W[f.tag] || (typeof f.weight === 'number' ? f.weight : 0);
+        if (!base) continue;
+        const sev = String(f.severity || '').toLowerCase();
+        const mult = sev === 'critical' ? 1.25 : sev === 'high' ? 1.1 : 1;
+        const pts = Math.min(24, Math.round(base * mult * Math.min(2, (f.count || 1))));
+        if (/eval|function|constructor|timer|wasm|worker|script_inj|proto/.test(f.tag)) oi += pts;
+        else if (/fetch|xhr|websocket|beacon|image_beacon|webrtc/.test(f.tag)) ei += pts;
+        else if (/keylog|form|input|clipboard|cookie|storage|geo/.test(f.tag)) ne += pts;
+        else sm += pts;
+      }
+      for (const c of chains) {
+        const s = c.severity || 0;
+        if (s >= 9) { oi += 10; ei += 6; }
+        else if (s >= 7) { oi += 5; ei += 3; }
+      }
+      if (encoded.length) sm += 6;
+      if (wasObfuscated) oi += 4;
+      vectors.OI = Math.min(100, Math.max(vectors.OI, oi));
+      vectors.EI = Math.min(100, Math.max(vectors.EI, ei));
+      vectors.NE = Math.min(100, Math.max(vectors.NE, ne));
+      vectors.SM = Math.min(100, Math.max(vectors.SM, sm));
+    })();
+    TSI = Math.round(
+      vectors.OI * 0.30 + vectors.EI * 0.25 +
+      vectors.NE * 0.25 + vectors.SM * 0.20
+    );
+    // Mild floor only when multiple critical tags present (keeps clean code CLEAN)
+    (function mildFloor() {
+      let crit = 0, high = 0;
+      for (const f of allFindings) {
+        const s = String(f && f.severity || '').toLowerCase();
+        if (s === 'critical') crit++;
+        else if (s === 'high') high++;
+      }
+      if (crit >= 2) TSI = Math.max(TSI, 55);
+      else if (crit >= 1 && high >= 1) TSI = Math.max(TSI, 45);
+    })();
 
     // Stage 6 — status
     let status = TSI >= 70 ? 'MALICIOUS'
@@ -20794,35 +20920,38 @@ html body #instruments {
 
 
 <script type="application/json" id="nx-integrity-manifest">
-
 {
  "schema": 1,
  "algo": "SHA-256",
- "generated": "2026-11-28",
- "note": "Hashes use newline-normalized source (no trim). Consistent with NexusIntegrity.normalizeSource.",
+ "generated": "2026-12-03T09:30:00.000Z",
+ "note": "synced omni-core v3.2.3 + prod-upgrade 1.0.1 + future-hardening + corrected build & file hashes (zero regression)",
  "scripts": {
   "nexus-truth-core": "f8fa49e8ef847b465e509dbe2ae9fc9c8e93256e467d756b660a8584e1af26fe",
   "nx-omni-sentinel": "04bb619507a94040b3f2b9e1b1d8be1f6ad22ddbb37013e0f584959dd38923c6",
-  "nx-omni-core-v3": "a3c2167e83d3b2160c5096af03629c2b299dfeb9b1d6666f9399c3a1c2f7d64a",
+  "nx-omni-core-v3": "7f1ed89c7b5f3f29e68fe2f8539b77b74d0b8c7f73eaeae941c58f547b290fb8",
   "nx-super-eadi": "589c71353bff702fde9e9b238090b9833ad8304ea4b182912f0665bc6e01f5d7",
   "nx-super-lbc": "22cda9ad10d51ba0b87e0be9889d04cef100b94b9a7027c0f863aaf25216b178",
   "nx-aku-module": "3e4d7e4b4fb28bda5f9655254e8945ff1d7bc9e29d2ab94d73156e22b43aa41e",
   "nxp-engine": "6c3dc7e36309bc02c9823a5d18bd7164f93d8071365d23145f1ccd1be76df35a",
   "nxd-js": "b8b9f764854faecd7a8e81a6bc7a2d370db347249f51c834fca9fbf4f9bc28cd",
   "nxd2-js": "430a1fc1f15982f79df4ec31d0e8167d4ebb39ac359945594ddb984ab1febb60",
-  "nx-architect-patch-374": "2a81477f147840a2898741074e70926929d68b388478de1767168b1bd736c266"
+  "nx-architect-patch-374": "2a81477f147840a2898741074e70926929d68b388478de1767168b1bd736c266",
+  "nx-production-upgrade": "b549d78f4743738516a8b207ced35eb0b004a86e709e4d969bdf222ad0313156",
+  "nx-future-hardening": "01a6c75586470f3e5d666c4e05d254f6b613ee84731de15c605bb54340def9dd",
+  "nx-integrity-375": "2d3672253506c3d660c8de7158d95a28dd4223d43e26d231c7eca01637270065"
  },
  "files": {
   "SuperEADI.js": "589c71353bff702fde9e9b238090b9833ad8304ea4b182912f0665bc6e01f5d7",
   "SuperLBC.js": "22cda9ad10d51ba0b87e0be9889d04cef100b94b9a7027c0f863aaf25216b178",
   "NexusAku.js": "3e4d7e4b4fb28bda5f9655254e8945ff1d7bc9e29d2ab94d73156e22b43aa41e",
-  "nexus_omni-core_v3.js": "a3c2167e83d3b2160c5096af03629c2b299dfeb9b1d6666f9399c3a1c2f7d64a",
+  "nexus_omni-core_v3.js": "7f1ed89c7b5f3f29e68fe2f8539b77b74d0b8c7f73eaeae941c58f547b290fb8",
   "nexus_truth_core_v13_7_2.js": "97c2ae2718fe18c3f273027450d58ecf6ff433467e7e98234d752861b3024588",
-  "nexus-integrity.js": "2d3672253506c3d660c8de7158d95a28dd4223d43e26d231c7eca01637270065"
+  "nexus-integrity.js": "2d3672253506c3d660c8de7158d95a28dd4223d43e26d231c7eca01637270065",
+  "nx-production-upgrade-v1.js": "b549d78f4743738516a8b207ced35eb0b004a86e709e4d969bdf222ad0313156",
+  "nx-future-hardening-v1.js": "01a6c75586470f3e5d666c4e05d254f6b613ee84731de15c605bb54340def9dd"
  },
- "build": "6994756472b6bf66be7f2d11fa7fe993ac2f80d8a458ee0930c015f3357eaabc"
+ "build": "3b6ad979a3f997199d64169bf3287d162267f3f9cad70835adfc8b0cbb85290d"
 }
-
 </script>
 <script id="nx-integrity-375">
 /*! ═══════════════════════════════════════════════════════════════════
@@ -21785,8 +21914,8 @@ html body #instruments {
     assert('NexusAku present', !!root.NexusAku);
     assert('WebCrypto.subtle', !!(root.crypto && root.crypto.subtle));
     assert('logEvent UI available', typeof root.logEvent === 'function');
-    assert('event-log element', !!document.getElementById('event-log'));
-    assert('instruments panel exists', !!document.getElementById('instruments'));
+    assert('event-log element', typeof document !== 'undefined' && !!document.getElementById('event-log'));
+    assert('instruments panel exists', typeof document !== 'undefined' && !!document.getElementById('instruments'));
     try {
       if (root.NexusIntegrity && typeof root.NexusIntegrity.selfTest === 'function') {
         var st = root.NexusIntegrity.selfTest({ deep: false });
@@ -21882,7 +22011,8 @@ html body #instruments {
   function bootAnnounce() {
     if (ready) return;
     var hasLog = typeof root.logEvent === 'function';
-    var hasEl = !!document.getElementById('event-log');
+    var hasEl = (typeof document !== 'undefined' && document && document.getElementById)
+              ? !!document.getElementById('event-log') : false;
     if (!hasLog && !hasEl) {
       if (bootAnnounce.tries < 30) {
         bootAnnounce.tries = (bootAnnounce.tries || 0) + 1;
@@ -21936,12 +22066,11 @@ html body #instruments {
   if (typeof setTimeout === 'function') setTimeout(bootAnnounce, 1400);
   try { console.log('%c[NexusFuture]', 'color:#0ff;font-weight:bold', 'v' + VERSION + ' loaded — NO auto-open; v10 API preserved'); } catch (e) {}
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);
-
 </script>
 
 <script id="nx-production-upgrade">
 /*! ═══════════════════════════════════════════════════════════════════
- *  NEXUS PRODUCTION UPGRADE v1.0.0 — penutupan celah kesiapan produksi klien
+ *  NEXUS PRODUCTION UPGRADE v1.0.1 — penutupan celah kesiapan produksi klien
  *  ─────────────────────────────────────────────────────────────────
  *  Aditif, idempoten, non-breaking. Menutup celah yang membuat modul
  *  PARTIAL/FRAMEWORK pada audit dewan, SECARA NYATA di lingkup klien:
@@ -21967,7 +22096,7 @@ html body #instruments {
   if (root.__nxProdUpgrade) return;
   root.__nxProdUpgrade = 1;
 
-  var VERSION = '1.0.0';
+  var VERSION = '1.0.1';
   var IDB_VAULT = 'nx-lbc-local-vault';
   var IDB_ID = 'nx-aku-device-id';
   var STORE = 'blocks';
@@ -22321,13 +22450,11 @@ html body #instruments {
     };
 
     /* NexusAku sering di-freeze oleh sentinel (Object.freeze).
-       Non-strict assignment gagal diam-diam → selalu siapkan shadow wrapper. */
+       Non-strict assignment gagal diam-diam → defineProperty + shadow wrapper. */
     var attached = false;
     try {
-      // Attempt direct (works if not frozen / strict throws)
       A.DeviceIdentity = DeviceIdentity;
       A.__productionUpgrade = VERSION;
-      // Verify it stuck
       if (A.DeviceIdentity && A.DeviceIdentity.__nxProd) {
         attached = true;
         log('Aku', 'DeviceIdentity terpasang (direct)');
@@ -22336,8 +22463,19 @@ html body #instruments {
 
     if (!attached) {
       try {
+        Object.defineProperty(A, 'DeviceIdentity', {
+          value: DeviceIdentity, writable: false, enumerable: true, configurable: true
+        });
+        if (A.DeviceIdentity && A.DeviceIdentity.__nxProd) {
+          attached = true;
+          log('Aku', 'DeviceIdentity terpasang (defineProperty)');
+        }
+      } catch (eDef) {}
+    }
+
+    if (!attached) {
+      try {
         var wrapped = {};
-        // Copy existing own properties (including non-enumerable if possible)
         Object.getOwnPropertyNames(A).forEach(function (k) {
           try { wrapped[k] = A[k]; } catch (x) {}
         });
@@ -22349,7 +22487,6 @@ html body #instruments {
         } catch (e2) {
           root.NexusAku = wrapped;
         }
-        // Final verify
         if (root.NexusAku && root.NexusAku.DeviceIdentity && root.NexusAku.DeviceIdentity.__nxProd) {
           attached = true;
           log('Aku', 'DeviceIdentity terpasang via shadow wrapper (NexusAku frozen)');
@@ -22359,7 +22496,6 @@ html body #instruments {
       }
     }
 
-    // Fallback: attach to a well-known global so tests can still find it even if host is overwritten
     try {
       root.__NexusDeviceIdentity = DeviceIdentity;
     } catch (e) {}
@@ -22792,13 +22928,20 @@ html body #instruments {
     };
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () { setTimeout(boot, 800); });
+  /* Guard: browser-only boot (aman di Node/CI — tidak reference document) */
+  if (typeof document !== 'undefined' && document) {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', function () { setTimeout(boot, 800); });
+    } else {
+      setTimeout(boot, 800);
+    }
+  } else if (typeof setTimeout === 'function') {
+    /* non-DOM environment: still install APIs, skip DOM-tied retries timing */
+    setTimeout(boot, 0);
   } else {
-    setTimeout(boot, 800);
+    boot();
   }
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);
-
 </script>
 <script id="nx-control-bridge">
 /* ===== NEXUS CONTROL BRIDGE (aditif): Dewan menyentuh fitur aplikasi lewat blok ```nexusctl =====
