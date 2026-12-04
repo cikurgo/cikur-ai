@@ -22959,7 +22959,42 @@ html body #instruments {
     compile: ['compile-only-btn', 'Compile tanpa kirim'], simulate: ['compile-only-btn', 'Simulate (compile tanpa kirim)'], heal: ['heal-btn', 'Auto-Heal'], recalibrate: ['heal-btn', 'Recalibrate (Auto-Heal)'], sample: ['sample-btn', 'Sample prompt'], seed: ['sample-btn', 'Inject Seed'], swarm: ['multiagent-btn', 'Cognitive Swarm'], attach: ['nx35-attach', 'Lampirkan file'],
     palette: ['@button[title^="Palet perintah"]', 'Palet perintah'], voice: ['nx35-mic', 'Dikte suara'], audio: ['audio-toggle-btn', 'Audio Engine'], avatarvoice: ['avatar-voice-btn', 'Suara Avatar'], localbrain: ['local-brain-btn', 'Local Brain'], readlast: ['@button[title^="Avatar membacakan"]', 'Avatar membacakan jawaban terakhir']
   };
-  var ACTIONS = ['status', 'open', 'selftest', 'report', 'otf', 'integrity', 'modules', 'autopilot'];
+  var ACTIONS = ['status', 'open', 'call', 'selftest', 'report', 'otf', 'integrity', 'modules', 'autopilot'];
+  /* Whitelist fungsi modul yang boleh dipanggil Dewan (tanpa pembuatan kunci, tanpa rebaseline, tanpa ekspor/unduh). */
+  var MOD = {
+    truth: ['NexusTruth', ['checkEntity', 'audit', 'label', 'gate', 'getConfig', 'selfTest', 'getMeta']],
+    omniguard: ['NexusOmniGuard', ['scan', 'scanText', 'sweep', 'status', 'securityAudit', 'getLastReport', 'getEvents', 'isReady', 'getMeta']],
+    omnicore: ['NexusOmniCoreV3', ['analyze', 'detectExternalDeps', 'detectEncodedPayloads', 'detectExtraTags', 'getMeta']],
+    lbc: ['NexusLBC', ['sha256Hex', 'canonicalJSON', 'selfTest', 'getMeta']],
+    eadi: ['NexusEADI', ['crc32', 'capacity', 'selfTest', 'getMeta']],
+    aku: ['NexusAku', ['inspeksiTeks', 'sidikObjek', 'selfTest', 'getMeta']],
+    pharma: ['NexusPharma', ['checkLipinski', 'evaluateDrugLikeness', 'selfTest', 'getMeta']],
+    architect: ['NexusArchitect', ['checkModuleHealth', 'probeOmniHealth', 'verifySignedVersion', 'getMeta']],
+    integrity: ['NexusIntegrity', ['report', 'verdict', 'check', 'describe', 'runModuleTests', 'reportAsync', 'exportAudit', 'verifyAudit', 'getMeta']],
+    future: ['NexusFuture', ['futureReadiness', 'runFutureDiagnostics', 'getMeta']],
+    prod: ['NexusProductionUpgrade', ['selfTest', 'securityAudit', 'testDeviceIdentity']]
+  };
+  function fmt(v) {
+    var t; try { t = JSON.stringify(v, function (k, x) { return typeof x === 'bigint' ? String(x) : (typeof x === 'function' ? '[fn]' : x); }); } catch (e) { t = String(v); }
+    if (t === undefined) t = String(v);
+    return t.length > 700 ? t.slice(0, 700) + '…' : t;
+  }
+  function callMod(job, st, done) {
+    var mk = String(job.module || job.modul || '').toLowerCase().replace(/^nexus/, '').replace(/[^a-z]/g, '');
+    var M = MOD[mk];
+    if (!M) { st.lines.push('module tidak dikenal: ' + esc(mk) + ' (tersedia: ' + Object.keys(MOD).join(', ') + ')'); st.err = true; return done(); }
+    var fn = String(job.fn || job.fungsi || '');
+    if (M[1].indexOf(fn) < 0) { st.lines.push(esc(mk) + '.' + esc(fn) + ' tidak diizinkan (tersedia: ' + M[1].join(', ') + ')'); st.err = true; return done(); }
+    var obj = window[M[0]];
+    if (!obj || typeof obj[fn] !== 'function') { st.lines.push(esc(mk) + '.' + esc(fn) + ': fungsi tidak ada di modul yang termuat'); st.err = true; return done(); }
+    var args = Array.isArray(job.args) ? job.args.slice(0, 4) : (job.args !== undefined ? [job.args] : []);
+    args = args.map(function (a) { return typeof a === 'string' ? a.slice(0, 4000) : a; });
+    if (mk === 'omnicore' && fn === 'analyze' && args.length === 1) args = ['generic', args[0]];
+    if (mk === 'omniguard' && (fn === 'scanText' || fn === 'scan')) { fn = 'scan'; args = [String(args[0] == null ? '' : args[0]).replace(/^```\w*\n?|\n?```$/g, ''), 'nexusctl']; }
+    var r; try { r = obj[fn].apply(obj, args); } catch (e) { st.lines.push(esc(mk + '.' + fn) + ' gagal: ' + esc(e && e.message || e)); st.err = true; return done(); }
+    Promise.resolve(r).then(function (v) { st.lines.push(esc(mk + '.' + fn + ' → ' + fmt(v))); done(); },
+      function (e) { st.lines.push(esc(mk + '.' + fn) + ' gagal: ' + esc(e && e.message || e)); st.err = true; done(); });
+  }
   var cache = {}, seq = 0;
   var LOG = window.__nxcLog = window.__nxcLog || [];
   function live() { try { return typeof isGenerating !== 'undefined' && !!isGenerating; } catch (e) { return false; } }
@@ -22981,7 +23016,7 @@ html body #instruments {
   function runOne(job, st, done) {
     var op = String((job && (job.op || job.aksi || job.action)) || '').toLowerCase().replace(/[^a-z_]/g, '');
     try {
-      if (op === 'status' || !op) { st.lines.push('ops: ' + ACTIONS.join(', ') + ' · open: ' + Object.keys(OPEN).join(', ')); st.lines.push('autopilot: ' + (autoOn() ? 'ON' : 'OFF')); return done(); }
+      if (op === 'status' || !op) { st.lines.push('ops: ' + ACTIONS.join(', ') + ' · open: ' + Object.keys(OPEN).join(', ') + ' · call: ' + Object.keys(MOD).map(function (k) { return k + '[' + MOD[k][1].join('/') + ']'; }).join(' ')); st.lines.push('autopilot: ' + (autoOn() ? 'ON' : 'OFF')); return done(); }
       if (op === 'open' || op === 'buka') {
         var tg = String(job.target || job.ke || '').toLowerCase(), m = OPEN[tg];
         if (!m) { st.lines.push('target tidak dikenal: ' + esc(tg) + ' (tersedia: ' + Object.keys(OPEN).join(', ') + ')'); st.err = true; return done(); }
@@ -22989,6 +23024,7 @@ html body #instruments {
         if (!el) { st.lines.push(m[1] + ': kontrol tidak ditemukan di halaman'); st.err = true; return done(); }
         el.click(); st.lines.push('dibuka/dijalankan: ' + m[1]); return done();
       }
+      if (op === 'call' || op === 'panggil') return callMod(job, st, done);
       if (op === 'selftest' || op === 'diag') {
         if (typeof runDiagnostics !== 'function') { st.lines.push('runDiagnostics tidak tersedia'); st.err = true; return done(); }
         var pass = 0, fail = [], orig = window.logEvent;
@@ -23067,7 +23103,7 @@ html body #instruments {
     Object.keys(cache).forEach(function (c) { if (cache[c].key === k) exec(cache[c]); });
   });
   window.__nxcHint = function (en) {
-    var ops = 'open{target:' + Object.keys(OPEN).join('|') + '} | selftest | report | otf | integrity | modules | status | autopilot{value?}';
+    var ops = 'open{target:' + Object.keys(OPEN).join('|') + '} | call{module:' + Object.keys(MOD).join('|') + ',fn,args:[]} (fn aman per modul, mis. truth.checkEntity, omniguard.scanText, omnicore.analyze, lbc.sha256Hex, aku.inspeksiTeks, architect.checkModuleHealth; op status mencantumkan daftar lengkap) | selftest | report | otf | integrity | modules | status | autopilot{value?}';
     return en
       ? '\n\nNEXUS CONTROL (council may operate the app): use a ```nexusctl block with JSON {"op":...} or an array [{...}] (max 6, no other text inside). Ops: ' + ops + '. Executed once, only while Autopilot is ON. Report ONLY what the result card shows; never invent outcomes.'
       : '\n\nNEXUS CONTROL (Dewan boleh mengoperasikan aplikasi): gunakan blok ```nexusctl berisi JSON {"op":...} atau array [{...}] (maks 6, tanpa teks lain di dalamnya). Op: ' + ops + '. Dijalankan sekali, hanya saat Autopilot ON. Laporkan HANYA yang tampil di kartu hasil; jangan mengarang hasil.';
