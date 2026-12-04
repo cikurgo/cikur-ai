@@ -177,8 +177,7 @@
     DECODE_URI:     /\bdecodeURIComponent\s*\(\s*(['"])((?:[^\\'"]|\\.)*)\1\s*\)/g,
 
     // FIX #1 (regresi v3.2): fromCodePoint restored; backrefs verified
-    // FIX #11 (v3.2.3): consume optional braces around function body; fix join backrefs;
-    //                   support both "csv".split + [n,n,n] forms reliably.
+    // FIX #11 (v3.2.3): consume optional braces; allow 2+ nums; stable join backrefs
     XOR_SPLIT_MAP:  /(['"])((?:\d{1,5}\s*,\s*){1,}\d{1,5})\1\s*\.\s*split\s*\(\s*(['"])\s*,\s*\3\s*\)\s*\.\s*map\s*\(\s*(?:function\s*\(\s*(\w+)\s*\)\s*\{?\s*return\s+|\(?\s*(\w+)\s*\)?\s*=>\s*)String\s*\.\s*from(?:CharCode|CodePoint)\s*\(\s*(\w+)\s*\^\s*(0x[\da-f]+|\d+)\s*\)\s*\}?\s*\)(?:\s*\.\s*join\s*\(\s*(['"])([^'"]*)\8\s*\))?/gi,
 
     XOR_ARRAY_MAP:  /\[\s*((?:\d{1,5}\s*,\s*)*\d{1,5})\s*\]\s*\.\s*map\s*\(\s*(?:function\s*\(\s*(\w+)\s*\)\s*\{?\s*return\s+|\(?\s*(\w+)\s*\)?\s*=>\s*)String\s*\.\s*from(?:CharCode|CodePoint)\s*\(\s*(\w+)\s*\^\s*(0x[\da-f]+|\d+)\s*\)\s*\}?\s*\)(?:\s*\.\s*join\s*\(\s*(['"])([^'"]*)\6\s*\))?/gi,
@@ -962,4 +961,5 @@
 
   if (typeof module !== 'undefined' && module.exports) module.exports = nexusV3;
 })();
+
 

@@ -683,9 +683,9 @@
       wrapped.verdict = patchedVerdict;
       if (patchedReport) wrapped.report = patchedReport;
       try {
-        root.NexusIntegrity = Object.freeze(wrapped);
+        try { root.NexusIntegrity = Object.freeze(wrapped); } catch (_eFreeze) { try { Object.defineProperty(root,'NexusIntegrity',{value:Object.freeze(wrapped),writable:false,enumerable:true,configurable:true}); } catch(_e2) {} }
       } catch (e2) {
-        root.NexusIntegrity = wrapped;
+        try { root.NexusIntegrity = wrapped; } catch (_eWrap) { try { Object.defineProperty(root,'NexusIntegrity',{value:wrapped,writable:false,enumerable:true,configurable:true}); } catch(_e3) {} }
       }
       // Keep reference for later re-apply
       root.__nxProdIntegrityPatched = {
