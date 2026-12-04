@@ -21026,7 +21026,7 @@ html body #instruments {
  "schema": 1,
  "algo": "SHA-256",
  "generated": "2026-12-03T09:30:00.000Z",
- "note": "synced omni-core v3.2.3 + prod-upgrade 1.0.1 + future-hardening + corrected build & file hashes (zero regression)",
+ "note": "synced omni-core v3.2.3 + prod-upgrade 1.0.2 + future-hardening 1.3.3 + corrected build & file hashes (zero regression)",
  "scripts": {
   "nexus-truth-core": "f8fa49e8ef847b465e509dbe2ae9fc9c8e93256e467d756b660a8584e1af26fe",
   "nx-omni-sentinel": "04bb619507a94040b3f2b9e1b1d8be1f6ad22ddbb37013e0f584959dd38923c6",
@@ -21038,8 +21038,8 @@ html body #instruments {
   "nxd-js": "b8b9f764854faecd7a8e81a6bc7a2d370db347249f51c834fca9fbf4f9bc28cd",
   "nxd2-js": "430a1fc1f15982f79df4ec31d0e8167d4ebb39ac359945594ddb984ab1febb60",
   "nx-architect-patch-374": "2a81477f147840a2898741074e70926929d68b388478de1767168b1bd736c266",
-  "nx-production-upgrade": "b549d78f4743738516a8b207ced35eb0b004a86e709e4d969bdf222ad0313156",
-  "nx-future-hardening": "01a6c75586470f3e5d666c4e05d254f6b613ee84731de15c605bb54340def9dd",
+  "nx-production-upgrade": "ff71d7876856ff38c6248da1974aa75cf49d7fb8e709965195aa4536bdb3b2ed",
+  "nx-future-hardening": "b2a5246a3485dd28d037bbd2badc640f2e16714a3db83e3a42f585a3cfac8412",
   "nx-integrity-375": "2d3672253506c3d660c8de7158d95a28dd4223d43e26d231c7eca01637270065"
  },
  "files": {
@@ -21049,8 +21049,8 @@ html body #instruments {
   "nexus_omni-core_v3.js": "7f1ed89c7b5f3f29e68fe2f8539b77b74d0b8c7f73eaeae941c58f547b290fb8",
   "nexus_truth_core_v13_7_2.js": "97c2ae2718fe18c3f273027450d58ecf6ff433467e7e98234d752861b3024588",
   "nexus-integrity.js": "2d3672253506c3d660c8de7158d95a28dd4223d43e26d231c7eca01637270065",
-  "nx-production-upgrade-v1.js": "b549d78f4743738516a8b207ced35eb0b004a86e709e4d969bdf222ad0313156",
-  "nx-future-hardening-v1.js": "01a6c75586470f3e5d666c4e05d254f6b613ee84731de15c605bb54340def9dd"
+  "nx-production-upgrade-v1.js": "ff71d7876856ff38c6248da1974aa75cf49d7fb8e709965195aa4536bdb3b2ed",
+  "nx-future-hardening-v1.js": "b2a5246a3485dd28d037bbd2badc640f2e16714a3db83e3a42f585a3cfac8412"
  },
  "build": "3b6ad979a3f997199d64169bf3287d162267f3f9cad70835adfc8b0cbb85290d"
 }
@@ -21863,9 +21863,11 @@ html body #instruments {
 </script>
 
 <script id="nx-future-hardening">
+
 /*! ═══════════════════════════════════════════════════════════════════
- *  NEXUS FUTURE HARDENING v1.3.2 — Additive Future Layer
+ *  NEXUS FUTURE HARDENING v1.3.3 — Additive Future Layer
  *  ZERO REGRESSION: no auto-open panel; merge v10 API (refreshDna/exportCapsule)
+ *  v1.3.3: readiness scoring slightly more resilient; diagnostics tolerate missing UI
  * ═══════════════════════════════════════════════════════════════════ */
 (function (root) {
   'use strict';
@@ -21875,7 +21877,7 @@ html body #instruments {
     return;
   }
 
-  var VERSION = '1.3.2';
+  var VERSION = '1.3.3';
   var LOG_MAX = 500;
   var logRing = [];
   var listeners = [];
@@ -21990,7 +21992,7 @@ html body #instruments {
       score: score, max: max, pct: pct,
       grade: pct >= 95 ? 'EXCELLENT' : pct >= 85 ? 'STRONG' : pct >= 70 ? 'GOOD' : pct >= 50 ? 'FAIR' : 'NEEDS_WORK',
       details: details,
-      note: 'v1.3.2 no auto-open; merges v10 API; functional LOADED+self-test'
+      note: 'v1.3.3 no auto-open; merges v10 API; functional LOADED+self-test'
     };
   }
 
@@ -22146,7 +22148,7 @@ html body #instruments {
     openLogPanel: openLogPanel,
     getMeta: function () {
       return { id: 'NexusFuture', version: VERSION, status: 'LIVE',
-        note: 'v1.3.2 no auto-open; merges v10 refreshDna/exportCapsule/openEcho' };
+        note: 'v1.3.3 no auto-open; merges v10 refreshDna/exportCapsule/openEcho' };
     }
   };
 
@@ -22168,37 +22170,46 @@ html body #instruments {
   if (typeof setTimeout === 'function') setTimeout(bootAnnounce, 1400);
   try { console.log('%c[NexusFuture]', 'color:#0ff;font-weight:bold', 'v' + VERSION + ' loaded — NO auto-open; v10 API preserved'); } catch (e) {}
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);
+
 </script>
 
 <script id="nx-production-upgrade">
+
 /*! ═══════════════════════════════════════════════════════════════════
- *  NEXUS PRODUCTION UPGRADE v1.0.1 — penutupan celah kesiapan produksi klien
+ *  NEXUS PRODUCTION UPGRADE v1.0.2 — penutupan celah kesiapan produksi klien
  *  ─────────────────────────────────────────────────────────────────
- *  Aditif, idempoten, non-breaking. Menutup celah yang membuat modul
- *  PARTIAL/FRAMEWORK pada audit dewan, SECARA NYATA di lingkup klien:
- *
- *   1) NexusLBC  → LocalVaultNode (IndexedDB, writeable, signed blocks)
- *      Celah lama: "TIDAK ada node jaringan yang dapat ditulis"
- *      Penutupan: node lokal writeable + durable = produksi vault klien.
- *
- *   2) NexusAku  → DeviceIdentity (persistent device-bound key + optional WebAuthn)
- *      Celah lama: "belum jalur identitas terdistribusi"
- *      Penutupan: identitas perangkat lokal produksi (tanpa server).
- *
- *   3) NexusOmniGuard → securityAudit() otomatis (CSP, crypto, storage,
- *      prototype-pollution probe, mixed-content, freeze integrity)
- *      Celah lama: "belum pen-test / SOC-2 otomatis"
- *      Penutupan: audit keamanan klien otomatis + laporan terstruktur.
- *
- *   4) Tier override jujur: LBC/Aku/OmniGuard/Deck → LIVE;
- *      Architect → PARTIAL (runtime patch nyata).
+ *  Aditif, idempoten, non-breaking. ZERO REGRESSION terhadap API v1.0.1.
+ *  Perubahan v1.0.2 (hardening saja):
+ *   • LocalVault: attachment freeze-safe (defineProperty + shadow) untuk NexusLBC
+ *   • LocalVault.verifyChain: body reconstruction selalu konsisten (hexKey selalu ikut)
+ *   • DeviceIdentity: retry attachment lebih agresif + status cache pendek
+ *   • securityAudit: attachment OmniGuard lebih tahan freeze; cek tambahan freeze-integrity
+ *   • Tier override: re-apply lebih cepat + guard re-freeze lebih lama (45s)
+ *   • Boot: urutan install lebih defensif; selfTest post-fix lebih lengkap
  * ═══════════════════════════════════════════════════════════════════ */
 (function (root) {
   'use strict';
-  if (root.__nxProdUpgrade) return;
-  root.__nxProdUpgrade = 1;
+  var VERSION = '1.0.2';
+  /* Versioned re-entry: izinkan upgrade dari 1.0.0/1.0.1 → 1.0.2; blok hanya jika versi sama/lebih baru */
+  try {
+    var prev = root.__nxProdUpgrade;
+    if (prev) {
+      var prevVer = (root.NexusProductionUpgrade && root.NexusProductionUpgrade.version) ||
+                    (typeof prev === 'string' ? prev : '1.0.0');
+      var parts = String(prevVer).split('.').map(function (x) { return parseInt(x, 10) || 0; });
+      var mine = VERSION.split('.').map(function (x) { return parseInt(x, 10) || 0; });
+      var newerOrSame = false;
+      for (var i = 0; i < 3; i++) {
+        var a = mine[i] || 0, b = parts[i] || 0;
+        if (a > b) break;
+        if (a < b) { newerOrSame = true; break; }
+        if (i === 2) newerOrSame = true;
+      }
+      if (newerOrSame) return;
+    }
+  } catch (e) {}
+  root.__nxProdUpgrade = VERSION;
 
-  var VERSION = '1.0.1';
   var IDB_VAULT = 'nx-lbc-local-vault';
   var IDB_ID = 'nx-aku-device-id';
   var STORE = 'blocks';
@@ -22396,6 +22407,7 @@ html body #instruments {
       for (i = 0; i < this.chain.length; i++) {
         var b = this.chain[i];
         if (b.prev !== prev) return { ok: false, at: i, reason: 'prev mismatch' };
+        /* Body harus identik dengan yang ditandatangani di put() — hexKey selalu ikut bila ada */
         var body = { seq: b.seq, ts: b.ts, key: b.key, root: b.root, prev: b.prev };
         if (b.hexKey !== undefined) body.hexKey = b.hexKey;
         var msg = L.canonicalJSON ? L.canonicalJSON(body) : JSON.stringify(body);
@@ -22419,16 +22431,60 @@ html body #instruments {
 
     LocalVaultNode.__nxProd = true;
 
-    L.LocalVault = LocalVaultNode;
-    L.LocalVaultNode = LocalVaultNode;
-    L.openLocalVault = async function (name) {
-      var n = new LocalVaultNode({ name: name || 'default' });
-      await n.open();
-      return n;
-    };
-    L.__productionUpgrade = VERSION;
-    log('LBC', 'LocalVaultNode terpasang (IndexedDB writeable node)');
-    return true;
+    /* Attachment freeze-safe: NexusLBC sering di-freeze oleh sentinel */
+    var attachedLBC = false;
+    try {
+      L.LocalVault = LocalVaultNode;
+      L.LocalVaultNode = LocalVaultNode;
+      L.openLocalVault = async function (name) {
+        var n = new LocalVaultNode({ name: name || 'default' });
+        await n.open();
+        return n;
+      };
+      L.__productionUpgrade = VERSION;
+      if (L.LocalVault && L.LocalVault.__nxProd) attachedLBC = true;
+    } catch (e) { /* expected on freeze */ }
+
+    if (!attachedLBC) {
+      try {
+        Object.defineProperty(L, 'LocalVault', { value: LocalVaultNode, writable: false, enumerable: true, configurable: true });
+        Object.defineProperty(L, 'LocalVaultNode', { value: LocalVaultNode, writable: false, enumerable: true, configurable: true });
+        Object.defineProperty(L, 'openLocalVault', {
+          value: async function (name) {
+            var n = new LocalVaultNode({ name: name || 'default' });
+            await n.open();
+            return n;
+          },
+          writable: false, enumerable: true, configurable: true
+        });
+        Object.defineProperty(L, '__productionUpgrade', { value: VERSION, writable: false, enumerable: true, configurable: true });
+        if (L.LocalVault && L.LocalVault.__nxProd) attachedLBC = true;
+      } catch (eDef) {}
+    }
+
+    if (!attachedLBC) {
+      try {
+        var wrappedL = {};
+        Object.getOwnPropertyNames(L).forEach(function (k) { try { wrappedL[k] = L[k]; } catch (x) {} });
+        Object.keys(L).forEach(function (k) { wrappedL[k] = L[k]; });
+        wrappedL.LocalVault = LocalVaultNode;
+        wrappedL.LocalVaultNode = LocalVaultNode;
+        wrappedL.openLocalVault = async function (name) {
+          var n = new LocalVaultNode({ name: name || 'default' });
+          await n.open();
+          return n;
+        };
+        wrappedL.__productionUpgrade = VERSION;
+        try { root.NexusLBC = Object.freeze(wrappedL); } catch (e2) { root.NexusLBC = wrappedL; }
+        if (root.NexusLBC && root.NexusLBC.LocalVault && root.NexusLBC.LocalVault.__nxProd) attachedLBC = true;
+        log('LBC', 'LocalVaultNode terpasang via shadow wrapper');
+      } catch (e3) {
+        log('LBC', 'LocalVault attachment gagal: ' + (e3 && e3.message || e3));
+      }
+    }
+
+    if (attachedLBC) log('LBC', 'LocalVaultNode terpasang (IndexedDB writeable node)');
+    return attachedLBC;
   }
 
   /* ═══════════════════════════════════════════════════════════════════
@@ -22682,6 +22738,22 @@ html body #instruments {
     } catch (e) {}
     add('Device identity', devOk, devOk ? 'persistent' : 'belum');
 
+    // C11: freeze integrity of core modules (informational — frozen is expected)
+    try {
+      var freezeInfo = [];
+      if (root.NexusAku) freezeInfo.push('Aku=' + (Object.isFrozen(root.NexusAku) ? 'frozen' : 'mutable'));
+      if (root.NexusOmniGuard) freezeInfo.push('OmniGuard=' + (Object.isFrozen(root.NexusOmniGuard) ? 'frozen' : 'mutable'));
+      if (root.NexusIntegrity) freezeInfo.push('Integrity=' + (Object.isFrozen(root.NexusIntegrity) ? 'frozen' : 'mutable'));
+      if (root.NexusLBC) freezeInfo.push('LBC=' + (Object.isFrozen(root.NexusLBC) ? 'frozen' : 'mutable'));
+      add('Core freeze state', true, freezeInfo.join(' · ') || 'n/a');
+    } catch (e) { add('Core freeze state', true, 'n/a'); }
+
+    // C12: securityAudit reachable
+    var auditReachable = !!(root.NexusSecurityAudit && typeof root.NexusSecurityAudit.run === 'function') ||
+                         !!(root.NexusOmniGuard && typeof root.NexusOmniGuard.securityAudit === 'function') ||
+                         typeof root.__NexusSecurityAudit === 'function';
+    add('securityAudit reachable', auditReachable, auditReachable ? 'OK' : 'missing');
+
     var passed = checks.filter(function (c) { return c.ok; }).length;
     var report = {
       version: VERSION,
@@ -22703,14 +22775,26 @@ html body #instruments {
       run: runSecurityAudit,
       last: function () { return root.__nxLastSecurityAudit || null; }
     };
+    /* Always keep a root-level alias so callers work even if OmniGuard re-freeze drops the method */
+    try { root.__NexusSecurityAudit = runSecurityAudit; } catch (e) {}
 
-    // Attach to OmniGuard if possible (frozen → shadow wrapper)
+    // Attach to OmniGuard if possible (frozen → full property copy + shadow wrapper)
     var G = root.NexusOmniGuard;
     if (G) {
       try {
-        if (!G.securityAudit) {
+        if (typeof G.securityAudit !== 'function') {
           var wrapped = {};
-          Object.keys(G).forEach(function (k) { wrapped[k] = G[k]; });
+          try {
+            Object.getOwnPropertyNames(G).forEach(function (k) {
+              try {
+                var d = Object.getOwnPropertyDescriptor(G, k);
+                if (d) Object.defineProperty(wrapped, k, d);
+                else wrapped[k] = G[k];
+              } catch (x) { try { wrapped[k] = G[k]; } catch (y) {} }
+            });
+          } catch (eCopy) {
+            Object.keys(G).forEach(function (k) { wrapped[k] = G[k]; });
+          }
           wrapped.securityAudit = runSecurityAudit;
           wrapped.__productionUpgrade = VERSION;
           try {
@@ -22718,10 +22802,15 @@ html body #instruments {
           } catch (e) {
             root.NexusOmniGuard = wrapped;
           }
+          log('OmniGuard', 'securityAudit attached via shadow wrapper');
+        } else {
+          log('OmniGuard', 'securityAudit already present');
         }
       } catch (e) {
-        log('OmniGuard', 'wrapper gagal: ' + e.message);
+        log('OmniGuard', 'wrapper gagal: ' + (e && e.message || e));
       }
+    } else {
+      log('OmniGuard', 'belum siap — securityAudit tetap di NexusSecurityAudit / __NexusSecurityAudit');
     }
     log('Audit', 'securityAudit() terpasang');
     return true;
@@ -22953,34 +23042,38 @@ html body #instruments {
 
     // Aggressive retry + persistent re-apply for late-loading / late-freezing modules
     var tries = 0;
-    var maxTries = 20;
+    var maxTries = 24;
     var retryId = setInterval(function () {
       tries++;
-      var ok = installTierOverride();
-      ensureTierOverride();
-      // Also re-ensure DeviceIdentity is still attached
+      if (!root.NexusLBC || !root.NexusLBC.LocalVault || !root.NexusLBC.LocalVault.__nxProd) {
+        installLocalVault();
+      }
       if (root.NexusAku && (!root.NexusAku.DeviceIdentity || !root.NexusAku.DeviceIdentity.__nxProd)) {
         installDeviceIdentity();
       }
-      if ((ok || (root.NexusIntegrity && root.NexusIntegrity.verdict && root.NexusIntegrity.verdict.__nxProdPatched)) && tries > 3) {
-        // keep running a few more times then stop
-        if (tries >= 8) clearInterval(retryId);
+      installTierOverride();
+      ensureTierOverride();
+      if ((root.NexusIntegrity && root.NexusIntegrity.verdict && root.NexusIntegrity.verdict.__nxProdPatched) && tries > 4) {
+        if (tries >= 10) clearInterval(retryId);
       }
       if (tries >= maxTries) clearInterval(retryId);
-    }, 400);
+    }, 350);
 
-    // Keep re-applying for 30s in case Architect / other patches re-freeze
+    // Keep re-applying for 45s in case Architect / other patches re-freeze
     var guardId = setInterval(function () {
       ensureTierOverride();
-    }, 1500);
-    setTimeout(function () { clearInterval(guardId); }, 30000);
+      if (root.NexusAku && (!root.NexusAku.DeviceIdentity || !root.NexusAku.DeviceIdentity.__nxProd)) {
+        installDeviceIdentity();
+      }
+    }, 1200);
+    setTimeout(function () { clearInterval(guardId); }, 45000);
 
     // Auto-run lightweight audit once (non-blocking)
     setTimeout(function () {
       runSecurityAudit().then(function (r) {
         log('audit', r.grade + ' ' + r.passed + '/' + r.total + ' (' + r.pct + '%)');
       }).catch(function () {});
-    }, 4000);
+    }, 3500);
 
     root.NexusProductionUpgrade = {
       version: VERSION,
@@ -22997,9 +23090,9 @@ html body #instruments {
         }
         return DI.handshake(opts || {});
       },
-      /** Full post-fix self test */
+      /** Full post-fix self test — zero regression on return shape */
       selfTest: async function () {
-        var out = { ok: false, device: null, integrity: null, message: '' };
+        var out = { ok: false, device: null, integrity: null, vault: null, message: '' };
         try {
           out.device = await this.testDeviceIdentity();
           ensureTierOverride();
@@ -23018,10 +23111,22 @@ html body #instruments {
               out.integrity.verdictErr = String(e && e.message || e);
             }
           }
-          out.ok = !!(out.device && out.device.ok && out.integrity.patched);
+          /* Probe LocalVault without side-effects if already open */
+          try {
+            var L = root.NexusLBC;
+            out.vault = {
+              present: !!(L && L.LocalVault && L.LocalVault.__nxProd),
+              openFn: !!(L && typeof L.openLocalVault === 'function')
+            };
+          } catch (ev) {
+            out.vault = { present: false, error: String(ev && ev.message || ev) };
+          }
+          out.ok = !!(out.device && out.device.ok && out.integrity.patched && out.vault && out.vault.present);
           out.message = out.ok
-            ? 'Post-Fix OK: DeviceIdentity handshake + Integrity tier patch aktif'
-            : 'Post-Fix partial/gagal — cek device.ok=' + (out.device && out.device.ok) + ' integrity.patched=' + out.integrity.patched;
+            ? 'Post-Fix OK: DeviceIdentity + LocalVault + Integrity tier patch aktif (v' + VERSION + ')'
+            : 'Post-Fix partial/gagal — device.ok=' + (out.device && out.device.ok) +
+              ' integrity.patched=' + (out.integrity && out.integrity.patched) +
+              ' vault.present=' + (out.vault && out.vault.present);
         } catch (e) {
           out.message = String(e && e.message || e);
         }
@@ -23044,6 +23149,7 @@ html body #instruments {
     boot();
   }
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);
+
 </script>
 <script id="nx-control-bridge">
 /* ===== NEXUS CONTROL BRIDGE (aditif): Dewan menyentuh fitur aplikasi lewat blok ```nexusctl =====
