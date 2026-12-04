@@ -4776,9 +4776,33 @@ function forgeHtml(name, code) {
         '<button type="button" class="vulcan-btn" data-forgeid="' + id + '">' + ic('zap') + 'EXECUTE</button></div>' +
         '<div class="vulcan-result" role="status" aria-live="polite"></div></div>';
 }
+/* Normalisasi fence nexusctl yang ditulis model dengan format longgar:
+   pagar di tengah baris, isi sebaris, pagar penutup sebaris. Hanya menyentuh blok nexusctl/nxc. */
+function nxNormCtl(text) {
+    try {
+        text = String(text || '');
+        if (!/```[ \t]*(?:nexusctl|nxc)\b/i.test(text)) return text;
+        var re = /```[ \t]*(?:nexusctl|nxc)\b/gi, out = '', last = 0, m;
+        while ((m = re.exec(text))) {
+            var s0 = m.index, headEnd = s0 + m[0].length;
+            out += text.slice(last, s0);
+            if (out.length && out.charAt(out.length - 1) !== '\n') out += '\n';
+            var j = headEnd; while (j < text.length && (text[j] === ' ' || text[j] === '\t')) j++;
+            var body0 = j; if (text[body0] === '\n') body0++;
+            var close = text.indexOf('```', body0);
+            var body = close < 0 ? text.slice(body0) : text.slice(body0, close);
+            out += text.slice(s0, headEnd) + '\n' + body.replace(/^\n+/, '').replace(/\s+$/, '');
+            if (close < 0) { last = text.length; break; }
+            out += '\n```'; last = close + 3;
+            if (last < text.length && text[last] !== '\n') out += '\n';
+            re.lastIndex = last;
+        }
+        return out + text.slice(last);
+    } catch (e) { return text; }
+}
 function safeMarkdown(text) {
     if (!text) return '';
-    return tokenize(text, true).map(blockHTML).join('');
+    return tokenize(nxNormCtl(text), true).map(blockHTML).join('');
 }
 
 const s3dReg = {}; let s3dN = 0, s3dHeals = 0;
@@ -23001,12 +23025,40 @@ html body #instruments {
   function plain(h) { return String(h).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"'); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function autoOn() { try { return !window.NexusDeckAI || window.NexusDeckAI.autopilot() !== false; } catch (e) { return true; } }
+  function looseParse(t) {
+    var t1 = t.replace(/^\s*```\w*\s*|\s*```\s*$/g, '').replace(/\/\/.*$/gm, '').replace(/,\s*([}\]])/g, '$1');
+    function attempt(x) {
+      var t2 = x.replace(/'/g, '"').replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g, '$1"$2":');
+      try { var j = JSON.parse(t2); return Array.isArray(j) ? j : [j]; } catch (e) {}
+      try { var j2 = JSON.parse('[' + t2.replace(/^\s*\[|\]\s*$/g, '') + ']'); if (Array.isArray(j2) && j2.length) return j2; } catch (e) {}
+      var objs = [], depth = 0, st0 = -1, k;
+      for (k = 0; k < t2.length; k++) {
+        var ch = t2[k];
+        if (ch === '{') { if (depth++ === 0) st0 = k; } else if (ch === '}' && depth > 0 && --depth === 0 && st0 >= 0) { try { objs.push(JSON.parse(t2.slice(st0, k + 1))); } catch (e) {} st0 = -1; }
+      }
+      return objs.length ? objs : null;
+    }
+    var r = attempt(t1), want = (t1.match(/"op"\s*:/g) || []).length;
+    if (r && r.length >= want) return r;
+    /* perbaiki args berisi tanda kutip yang tidak di-escape, mis. "args":["eval(atob("x"))"] */
+    var fixed = t1.replace(/"args"\s*:\s*\[\s*"([\s\S]*?)"\s*\](?=\s*[},\]])/g, function (_, inner) { return '"args":[' + JSON.stringify(inner.replace(/\\"/g, '"')) + ']'; });
+    if (fixed !== t1) { var r2 = attempt(fixed); if (r2 && r2.length >= (r ? r.length : 0)) return r2; }
+    if (r) return r;
+    var toks = t.replace(/["'\[\]{}]/g, ' ').replace(/\b(op|aksi|action|target|module|modul|fn|fungsi)\s*:/gi, ' ').split(/[\s,;|]+/).filter(Boolean), jobs = [], q;
+    for (q = 0; q < toks.length && jobs.length < 6; q++) {
+      var w = toks[q].toLowerCase().replace(/[^a-z_.]/g, ''), clean = toks[q].replace(/[^A-Za-z0-9_.]/g, '');
+      if (/^[A-Za-z]+\.[A-Za-z0-9]+$/.test(clean)) { var pr = clean.split('.'); if (MOD[pr[0].toLowerCase()]) { jobs.push({ op: 'call', module: pr[0].toLowerCase(), fn: pr[1] }); continue; } }
+      if (w === 'open' || w === 'buka') { var nx = (toks[q + 1] || '').toLowerCase().replace(/[^a-z]/g, ''); if (OPEN[nx]) { jobs.push({ op: 'open', target: nx }); q++; } continue; }
+      if (ACTIONS.indexOf(w) >= 0 && w !== 'call') jobs.push({ op: w });
+    }
+    return jobs.length ? jobs : null;
+  }
   function parse(code) {
     var t = String(code || '').trim();
     try { var j = JSON.parse(t); return Array.isArray(j) ? j.slice(0, 6) : [j]; } catch (e) {}
     try { if (window.JSON5) { var k = window.JSON5.parse(t); return Array.isArray(k) ? k.slice(0, 6) : [k]; } } catch (e2) {}
     if (typeof looseJsonParse === 'function') { try { var l = looseJsonParse(t); return Array.isArray(l) ? l.slice(0, 6) : [l]; } catch (e3) {} }
-    return null;
+    var lp = looseParse(t); return lp ? lp.slice(0, 6) : null;
   }
   function modules() {
     var I = window.NexusIntegrity, rows = [];
@@ -23074,7 +23126,8 @@ html body #instruments {
         if (typeof multiAgentMode !== 'undefined' && multiAgentMode) return;
         var inp = document.getElementById('chat-input') || document.querySelector('textarea'), sb = document.getElementById('send-btn');
         if (!inp || !sb || inp.value.trim()) return;
-        inp.value = '[HASIL-NEXUSCTL] ' + sum + '\nDasarkan HANYA pada hasil aplikasi di atas, jawab permintaan pengguna sebelumnya secara ringkas dan akurat. Jangan membuat blok nexusctl lagi.';
+        var seen = ''; try { var ai = document.querySelectorAll('article.thought.ai'); var la = ai[ai.length - 1]; if (la) seen = la.innerText.replace(/\s+/g, ' ').slice(0, 1200); } catch (e) {}
+        inp.value = '[HASIL-NEXUSCTL] ' + sum + (seen ? '\nKARTU-HASIL-DI-LAYAR (hasil nyata dari aplikasi, termasuk kartu Pharma/Deck/Rare): ' + seen : '') + '\nDasarkan HANYA pada hasil aplikasi di atas, jawab permintaan pengguna sebelumnya secara ringkas dan akurat. Jangan membuat blok nexusctl lagi.';
         sb.click();
         setTimeout(function () { var u = document.querySelectorAll('article.thought.user'); var n = u[u.length - 1]; var f = n && n.querySelector('.flow'); if (f && /^\[HASIL-NEXUSCTL\]/.test(f.textContent)) f.textContent = '⚙ Hasil kontrol aplikasi dikirim ke Dewan'; }, 150);
       } catch (e) { clearInterval(iv); }
@@ -23089,8 +23142,8 @@ html body #instruments {
     var key = String(code || '').trim();
     if (cache[key]) return render(cache[key]);
     var jobs = parse(key);
-    var st = cache[key] = { key: 'c' + (++seq), jobs: jobs || [], lines: [], err: false, state: 'done', code: key };
-    if (!jobs) { st.err = true; st.lines = ['JSON nexusctl tidak valid. Contoh: {"op":"open","target":"lab"} atau [{"op":"selftest"},{"op":"otf"}]']; return render(st); }
+    if (!jobs) { return render({ key: 'e' + (++seq), state: 'done', err: true, lines: ['Perintah nexusctl tidak terbaca. Contoh: {"op":"open","target":"lab"} atau [{"op":"selftest"},{"op":"otf"}]'] }); }
+    var st = cache[key] = { key: 'c' + (++seq), jobs: jobs, lines: [], err: false, state: 'done', code: key };
     if (!live()) { st.state = 'wait'; st.lines = ['blok dari riwayat — tidak dijalankan ulang otomatis'].concat(jobs.map(function (j) { return 'siap: ' + esc(JSON.stringify(j).slice(0, 120)); })); return render(st); }
     st.live = true;
     if (!autoOn()) { st.live = false; st.state = 'wait'; st.lines = jobs.map(function (j) { return 'siap: ' + esc(JSON.stringify(j).slice(0, 120)); }); return render(st); }
