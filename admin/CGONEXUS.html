@@ -3576,7 +3576,7 @@ ATURAN KEJUJURAN FAKTUAL (prioritas tertinggi, mengalahkan gaya persona):
 4. Blok INGATAN MASA LALU (jika ada) hanyalah catatan lama yang tak terverifikasi dan bisa salah. Pakai hanya jika jelas relevan; jangan diulang sebagai fakta.
 5. Jangan menutup kekosongan data dengan tebakan yang disajikan sebagai kepastian. Jika pertanyaan ambigu atau entitasnya tidak kamu kenali, nyatakan itu atau minta klarifikasi singkat.
 6. Selalu prioritaskan ORIGINAL USER INTENT (jika ada di prompt). Jawab langsung intent aslinya dengan jelas, lengkap, dan berguna. Jangan biarkan jawaban terasa kosong atau “ngaco” hanya karena kehati-hatian berlebihan.
-7. KONTROL OPERASIONAL: kamu PUNYA akses ke aplikasi lewat blok nexusctl (op: selftest, report, otf, integrity, modules, open). DILARANG menjawab bahwa kamu tidak punya akses. Jika pengguna meminta pemeriksaan/uji langsung, KELUARKAN blok nexusctl berisi [{"op":"selftest"},{"op":"integrity"},{"op":"otf"}], lalu laporkan HANYA isi kartu hasilnya. Jangan menyuruh pengguna menjalankannya sendiri. Bila [RUNTIME-NYATA] memuat CATATAN-TIER dan DEFINISI-TIER, itulah penyebab terukur modul berstatus PARTIAL/FRAMEWORK: sebutkan isinya (bukan [TAK DIKETAHUI]); langkah tambahan menuju LIVE boleh diusulkan dengan label [EKSTRAPOLASI].
+7. KONTROL: kamu PUNYA akses lewat blok nexusctl (jangan bilang tidak punya akses); untuk cek/uji langsung keluarkan nexusctl [{"op":"selftest"},{"op":"integrity"},{"op":"otf"}] lalu laporkan isi kartunya. CATATAN-TIER/DEFINISI-TIER di runtime = penyebab terukur PARTIAL (sebutkan, bukan [TAK DIKETAHUI]); usulan tambahan berlabel [EKSTRAPOLASI].
 
 PENTING: Prompt sudah dikompilasi deterministik ke section: ROLE, CONTEXT, RULES, OBJECTIVE, VALIDATION, SELF-CORRECTION.
 
@@ -3610,7 +3610,7 @@ FACTUAL HONESTY RULES (highest priority, override persona style):
 4. The PAST MEMORY block (if present) is an old, unverified note that may be wrong. Use it only if clearly relevant; never repeat it as fact.
 5. Never fill missing data with guesses presented as certainty. If the question is ambiguous or you do not recognise the entity, say so or ask one short clarifying question.
 6. Always prioritise ORIGINAL USER INTENT (when present in the prompt). Answer the original intent directly, clearly, completely and usefully. Do not let answers feel empty or broken merely from excessive caution.
-7. OPERATIONAL CONTROL: you DO have app access through the nexusctl block (ops: selftest, report, otf, integrity, modules, open). NEVER claim you lack access. If the user asks for a live check/test, EMIT a nexusctl block with [{"op":"selftest"},{"op":"integrity"},{"op":"otf"}] and report ONLY what its result card shows. Do not tell the user to run it themselves. If [RUNTIME-NYATA] contains CATATAN-TIER and DEFINISI-TIER, those are the measured reasons a module is PARTIAL/FRAMEWORK: cite them (not [TAK DIKETAHUI]); extra steps toward LIVE may be proposed labelled [EKSTRAPOLASI].
+7. CONTROL: you DO have access via the nexusctl block (never say you lack access); for a live check emit nexusctl [{"op":"selftest"},{"op":"integrity"},{"op":"otf"}] and report the card. CATATAN-TIER/DEFINISI-TIER in runtime = measured reason for PARTIAL (cite it, not [TAK DIKETAHUI]); extra proposals labelled [EKSTRAPOLASI].
 
 IMPORTANT: The prompt is already deterministically compiled into sections: ROLE, CONTEXT, RULES, OBJECTIVE, VALIDATION, SELF-CORRECTION.
 
@@ -6445,11 +6445,51 @@ function nxRefreshMemTotal() {
 window.__nxLastSystemReport = null;
 window.__nxSystemTestRunning = false;
 
+/* ── Cek per-modul: "cek Omni", "cek LBC apakah berfungsi" → laporan fokus modul (data nyata, bukan karangan model) ── */
+function nxModuleKey(text) {
+  var t = String(text || '').toLowerCase();
+  if (/omni\s*-?\s*core/.test(t)) return 'NexusOmniCoreV3';
+  if (/omni\s*-?\s*guard|\bomni\b|sentinel|aegis/.test(t)) return 'NexusOmniGuard';
+  if (/\btruth\b/.test(t)) return 'NexusTruth';
+  if (/\beadi\b/.test(t)) return 'NexusEADI';
+  if (/\blbc\b/.test(t)) return 'NexusLBC';
+  if (/\baku\b/.test(t)) return 'NexusAku';
+  if (/pharma|farmasi/.test(t)) return 'NexusPharma';
+  if (/deck\s*-?\s*ai/.test(t)) return 'NexusDeckAI';
+  if (/\bdeck\b/.test(t)) return 'NexusDeck';
+  if (/architect|arsitek/.test(t)) return 'NexusArchitect';
+  return null;
+}
+async function nxModuleReport(text) {
+  var id = nxModuleKey(text); if (!id) return null;
+  var I = window.NexusIntegrity; if (!I) return null;
+  var rows = []; try { rows = (typeof I.reportAsync === 'function') ? await I.reportAsync({ print: false }) : I.report({ print: false }); } catch (e) { try { rows = I.report({ print: false }); } catch (e2) {} }
+  if (rows && !Array.isArray(rows)) rows = rows.rows || [];
+  var r = (rows || []).filter(function (x) { return x.id === id; })[0];
+  if (!r) return '=== CEK MODUL: ' + id + ' ===\nmodul tidak tercatat di registri integritas (TAK DIKETAHUI).';
+  var L = ['=== CEK MODUL: ' + id + ' ===', 'status=' + r.status + ' | checksum=' + (r.checksumStatus || '?') + ' | versi=' + (r.version || '—') + ' | tier=' + r.tier + (r.tierNote ? ' (' + r.tierNote + ')' : ''),
+    'self-test: ' + (r.selfTest || 'n/a') + ' | getMeta=' + (r.getMeta || '?')];
+  var live = null;
+  if (id === 'NexusOmniGuard' && window.NexusOmniGuard) {
+    try { var st = window.NexusOmniGuard.status(); live = st; L.push('sentinel-live: state=' + st.state + ' · running=' + st.running + ' · sapuan=' + st.sweeps + ' · deviasi=' + st.deviations + ' · paused=' + st.paused + ' · ready=' + window.NexusOmniGuard.isReady()); } catch (e) { L.push('sentinel-live: gagal dibaca (' + (e && e.message || e) + ')'); }
+  }
+  var bad = [];
+  if (r.status !== 'LOADED' && r.status !== 'OK') bad.push('status ' + r.status);
+  if (r.checksumStatus && r.checksumStatus !== 'OK') bad.push('checksum ' + r.checksumStatus);
+  if (/FAIL/i.test(String(r.selfTest || ''))) bad.push('self-test ' + r.selfTest);
+  if (live && (!live.running || live.paused)) bad.push('sentinel tidak aktif');
+  L.push('kesimpulan: ' + (bad.length ? 'BERMASALAH — ' + bad.join('; ') : 'BERFUNGSI (termuat' + (r.checksumStatus === 'OK' ? ', checksum cocok' : '') + (live ? ', sentinel aktif' : '') + (/PASS/.test(String(r.selfTest || '')) ? ', self-test lulus' : '') + ')'));
+  L.push('catatan: ini bukti kode termuat/terpantau di klien, bukan klaim siap produksi/OTF.');
+  return L.join('\n');
+}
 function nxIsSystemTestIntent(text) {
   /* Zero-regresi: HANYA perintah sistem murni yang pendek.
      Jangan menelan pertanyaan domain ("uji fungsi watermark EADI lalu jelaskan…"). */
   var t = String(text || '').toLowerCase().replace(/\s+/g, ' ').trim();
   if (!t || t.length > 120) return false;
+  /* cek kesehatan satu modul ("cek Omni", "cek LBC berfungsi?"): dijawab lokal dengan data nyata */
+  if (nxModuleKey(t) && /\b(cek|ceklis|periksa|pemeriksaan|uji|audit|check|status|berfungsi)\b/.test(t) &&
+      !/\b(watermark|scene3d|chart|gambar|obat|drug|molekul|aspirin|jelaskan|explain|bagaimana|how|kenapa|why|perbaiki|fix|buatkan|tuliskan|tulis|esai|artikel|kode|code|file)\b/.test(t)) return true;
   // Tolak jika ada kata domain / permintaan penjelasan / aksi non-diagnostik
   if (/\b(watermark|eadi|lbc|pharma|obat|drug|scene3d|chart|gambar|jelaskan|explain|bagaimana|how|kenapa|why|perbaiki|fix|buatkan|tuliskan|aspirin|molekul)\b/.test(t)) return false;
   // Buang sapaan / kata pengantar berulang (Nexus, tolong, coba, …)
@@ -6464,7 +6504,8 @@ function nxIsSystemTestIntent(text) {
   var loose = /\b(cek|ceklis|periksa|pemeriksaan|uji|audit|diagnos\w*|verifikasi|check)\b/.test(t) &&
     /\b(sistem|system|fungsi|modul|module|integritas|berfungsi|semua|seluruh|langsung|live)\b/.test(t) &&
     !/\b(kode|code|file|dokumen|prompt|jawaban|tulisan|esai|artikel)\b/.test(t);
-  return pure.test(t) || pure2.test(t) || pure3.test(t) || loose;
+  var modCheck = /\b(cek|ceklis|periksa|pemeriksaan|uji|audit|diagnos\w*|verifikasi|check|status)\b/.test(t) && !!nxModuleKey(t) && t.length < 140;
+  return pure.test(t) || pure2.test(t) || pure3.test(t) || loose || modCheck;
 }
 
 async function nxRunFullSystemReport(opts) {
@@ -6585,7 +6626,8 @@ async function nxTryHandleSystemCommand(userText) {
     }
   } catch (e) {}
 
-  const res = await nxRunFullSystemReport({ fresh: true });
+  let nxMr = null; try { nxMr = await nxModuleReport(userText); } catch (e) {}
+  const res = nxMr ? { ok: true, text: nxMr } : await nxRunFullSystemReport({ fresh: true });
   const body = res && res.text ? res.text : 'Laporan tidak tersedia.';
 
   // Suntik ke UI sebagai pesan sistem / assistant lokal (tanpa API call)
@@ -6689,26 +6731,26 @@ function nxIntegrityFacts(T) {
                (rd.functional.tested ? ', self-test ' + rd.functional.passed + '/' + rd.functional.tested + T(' lulus', ' passed') : '') +
                T(' — sumbu ini BUKAN kesiapan produksi. Laporkan KEDUA sumbu (fungsional & produksi) secara terpisah; jangan meringkas ke satu angka.', ' — this axis is NOT production readiness. Report BOTH axes (functional & production) separately; never collapse into one number.'));
     }
-    out.push(T('catatan-modul: status OK/STABLE = kode termuat + checksum cocok (bukti integritas kode, bukan klaim seluruh fitur sudah diuji end-to-end); modul yang tercantum dengan status OK BOLEH dilaporkan sebagai "termuat & terverifikasi checksum"; modul yang TIDAK tercantum = TAK DIKETAHUI, bukan 0%; dilarang mengubah status ini menjadi klaim "100% siap produksi/OTF" tanpa bukti uji terpisah',
-               'module-note: OK/STABLE = code loaded + checksum matches (code-integrity evidence, not a claim that every feature was end-to-end tested); modules listed as OK MAY be reported as "loaded & checksum-verified"; modules NOT listed = UNKNOWN, not 0%; do not turn this into a "100% production/OTF ready" claim without separate test evidence'));
+    out.push(T('catatan-modul: OK/STABLE = termuat + checksum cocok (bukti integritas kode, bukan uji end-to-end); boleh dilaporkan sebagai termuat & terverifikasi checksum; modul tak tercantum = TAK DIKETAHUI, bukan 0%; jangan klaim 100% siap produksi/OTF tanpa bukti uji',
+               'module-note: OK/STABLE = loaded + checksum matches (code-integrity evidence, not end-to-end testing); may be reported as loaded & checksum-verified; unlisted modules = UNKNOWN, not 0%; do not claim 100% production/OTF ready without test evidence'));
     try {
       const I2 = window.NexusIntegrity;
       const rows2 = (I2 && typeof I2.report === 'function') ? I2.report({ print: false }) : [];
       const gaps = rows2.filter(function (r) { return r.tier && r.tier !== 'LIVE'; });
       if (gaps.length) {
         out.push('CATATAN-TIER (penyebab terukur dari registri integritas): ' + gaps.map(function (r) { return r.id + '[' + r.tier + ']=' + (r.tierNote || 'tanpa catatan'); }).join(' | '));
-        out.push('DEFINISI-TIER: LIVE=kapabilitas nyata di klien sesuai lingkup modul; PARTIAL=jalan, tetapi ada celah produksi (tanpa node/pen-test/data hidup); FRAMEWORK=kerangka/API tanpa operasi nyata. Syarat naik ke LIVE = celah pada catatan-tier tertutup dan terbukti uji (usulan langkah di luar catatan wajib berlabel [EKSTRAPOLASI]).');
+        out.push('DEFINISI-TIER: LIVE=kapabilitas nyata di klien; PARTIAL=jalan tapi ada celah produksi (tanpa node/pen-test/data hidup); FRAMEWORK=kerangka tanpa operasi nyata. Naik ke LIVE = celah tertutup + terbukti uji.');
       }
     } catch (e) {}
     try {
       const L = window.__nxcLog || [];
-      out.push('KONTROL-DEWAN: nexusctl aktif' + (window.NexusControl ? ' (target=' + window.NexusControl.targets.length + ', op=' + window.NexusControl.ops.join('/') + ')' : '') + '; autopilot=' + (window.NexusDeckAI && window.NexusDeckAI.autopilot() ? 'ON' : 'OFF') +
-               (L.length ? '; HASIL-NEXUSCTL-TERAKHIR (' + L[L.length - 1].t + '): ' + L[L.length - 1].text.slice(0, 500) : '; belum ada hasil nexusctl di sesi ini (minta Dewan menjalankan blok nexusctl bila butuh data langsung)'));
+      out.push('KONTROL-DEWAN: nexusctl aktif; autopilot=' + (window.NexusDeckAI && window.NexusDeckAI.autopilot() ? 'ON' : 'OFF') +
+               (L.length ? '; HASIL-NEXUSCTL-TERAKHIR: ' + L[L.length - 1].text.slice(0, 300) : '; belum ada hasil nexusctl'));
     } catch (e) {}
     try {
       const o = nxOtfAssessment();
       out.push('OTF-SKOR-TERUKUR: ' + (o.score == null ? 'TAK DIKETAHUI' : o.score + '%') + ' · status=' + o.status + ' · alasan=' + o.reason +
-               ' (dihitung deterministik: 50% fungsional + 30% produksi + 20% self-test; ambang GO 75%; ini SATU-SATUNYA angka OTF yang sah)');
+               ' (deterministik 50% fungsional+30% produksi+20% self-test; GO>=75%; SATU-SATUNYA angka OTF yang sah)');
     } catch (e) {}
     return out;
   } catch (e) { return []; }
@@ -6748,9 +6790,8 @@ function nxRuntimeFacts() {
     /* Ringkasan positif di depan — model wajib melihat ini dulu */
     const summary = T(
       'RINGKASAN-POSITIF: modul_termuat_dengan_API=[' + (loaded.join(',') || 'tidak_ada') + ']; ' +
-      'ini BUKTI TERUKUR bahwa kode modul tersebut hidup di browser dan fungsi inti dapat dipanggil. ' +
-      'Status ini BOLEH dilaporkan sebagai "termuat & API tersedia". ' +
-      'Yang TIDAK boleh diklaim tanpa bukti tambahan: uji end-to-end, siap produksi/OTF, HSM, air-gap, backend server.',
+      'bukti terukur kode hidup di browser & fungsi inti bisa dipanggil (boleh dilaporkan sebagai termuat & API tersedia). ' +
+      'Jangan klaim tanpa bukti: uji end-to-end, siap produksi/OTF, HSM, air-gap, backend server.',
       'POSITIVE-SUMMARY: modules_loaded_with_API=[' + (loaded.join(',') || 'none') + ']; ' +
       'this is MEASURED EVIDENCE that those module codes are alive in the browser and core functions are callable. ' +
       'This status MAY be reported as "loaded & API available". ' +
@@ -6789,7 +6830,7 @@ function nxAgentHonesty(isSynth) {
   if (en) {
     return '\n\nFACTUAL HONESTY RULES (highest priority, override character/persona):\n' +
       '1. Never invent facts, numbers, versions, dates, URLs, quotes, or system status. If unsure or unknown write [TAK DIKETAHUI]; prefix reasoning or estimates with [EKSTRAPOLASI].\n' +
-      '2. Questions about system state, modules, memory, versions, or prompt structure: answer ONLY from the [RUNTIME-NYATA] line and the prompt text you actually see; otherwise [TAK DIKETAHUI]. MUST: if [RUNTIME-NYATA] contains POSITIVE-SUMMARY or modules_loaded_with_API / loaded+API / checksum match, report that as POSITIVE EVIDENCE (code alive + callable APIs). Do not downplay this as \'mere load status\'. Still do NOT invent: end-to-end tests, HSM, air-gap, or backend servers unless present in [RUNTIME-NYATA]. For the OTF readiness score specifically: if [RUNTIME-NYATA] contains OTF-SKOR-TERUKUR, report that score and GO/NO-GO status EXACTLY as written there with its reason; do NOT answer [TAK DIKETAHUI] for it and do not invent another OTF number. OPERATIONAL CONTROL: you DO have app access through the nexusctl block (ops: selftest, report, otf, integrity, modules, open); NEVER claim you lack access. If the user asks for a live check/test, EMIT a nexusctl block with [{"op":"selftest"},{"op":"integrity"},{"op":"otf"}] and report ONLY what its result card shows; do not tell the user to run it themselves. If [RUNTIME-NYATA] contains CATATAN-TIER and DEFINISI-TIER, those are the measured reasons a module is PARTIAL/FRAMEWORK: cite them (not [TAK DIKETAHUI]); extra steps toward LIVE may be proposed labelled [EKSTRAPOLASI].\n' +
+      '2. Questions about system state, modules, memory, versions, or prompt structure: answer ONLY from the [RUNTIME-NYATA] line and the prompt text you actually see; otherwise [TAK DIKETAHUI]. MUST: if [RUNTIME-NYATA] contains POSITIVE-SUMMARY or modules_loaded_with_API / loaded+API / checksum match, report that as POSITIVE EVIDENCE (code alive + callable APIs). Do not downplay this as \'mere load status\'. Still do NOT invent: end-to-end tests, HSM, air-gap, or backend servers unless present in [RUNTIME-NYATA]. For the OTF readiness score specifically: if [RUNTIME-NYATA] contains OTF-SKOR-TERUKUR, report that score and GO/NO-GO status EXACTLY as written there with its reason; do NOT answer [TAK DIKETAHUI] for it and do not invent another OTF number. CONTROL: you DO have access via the nexusctl block (never say you lack access); for a live check emit nexusctl [{"op":"selftest"},{"op":"integrity"},{"op":"otf"}] and report the card. CATATAN-TIER/DEFINISI-TIER in runtime = measured reason for PARTIAL (cite it, not [TAK DIKETAHUI]); extra proposals labelled [EKSTRAPOLASI].\n' +
       '3. Other agents\' claims are not facts: mark them as unverified unless evidence exists. Never write "verified" without evidence.\n' +
       '4. The PAST MEMORY block (if any) is unverified; never use it as fact.\n' +
       '5. Answer in English.' +
@@ -6797,7 +6838,7 @@ function nxAgentHonesty(isSynth) {
   }
   return '\n\nATURAN KEJUJURAN FAKTUAL (prioritas tertinggi, mengalahkan karakter/persona):\n' +
     '1. Jangan mengarang fakta, angka, versi, tanggal, URL, kutipan, atau status sistem. Jika tidak yakin atau tidak tahu, tulis [TAK DIKETAHUI]; penalaran atau perkiraan awali [EKSTRAPOLASI].\n' +
-    '2. Pertanyaan tentang kondisi sistem, modul, memori, versi, atau struktur prompt: jawab HANYA dari baris [RUNTIME-NYATA] dan teks prompt yang benar-benar kamu lihat; selain itu [TAK DIKETAHUI]. WAJIB: jika [RUNTIME-NYATA] memuat RINGKASAN-POSITIF atau modul_termuat_dengan_API / termuat+API / checksum cocok, laporkan itu sebagai BUKTI POSITIF (kode hidup + API dapat dipanggil). Jangan mengecilkan bukti ini menjadi \'hanya status pemuatan\'. Tetap JANGAN mengarang: uji end-to-end, HSM, air-gap, atau backend server jika tidak ada di [RUNTIME-NYATA]. KHUSUS skor kesiapan OTF: jika [RUNTIME-NYATA] memuat OTF-SKOR-TERUKUR, laporkan skor dan status GO/NO-GO PERSIS seperti tertulis di sana beserta alasannya; JANGAN menjawab [TAK DIKETAHUI] untuk skor itu dan jangan membuat angka OTF lain. KONTROL OPERASIONAL: kamu PUNYA akses ke aplikasi lewat blok nexusctl (op: selftest, report, otf, integrity, modules, open); DILARANG menjawab bahwa kamu tidak punya akses. Jika pengguna meminta pemeriksaan/uji langsung, KELUARKAN blok nexusctl berisi [{"op":"selftest"},{"op":"integrity"},{"op":"otf"}] lalu laporkan HANYA isi kartu hasilnya; jangan menyuruh pengguna menjalankannya sendiri. Bila [RUNTIME-NYATA] memuat CATATAN-TIER dan DEFINISI-TIER, itulah penyebab terukur modul berstatus PARTIAL/FRAMEWORK: sebutkan isinya (bukan [TAK DIKETAHUI]); langkah tambahan menuju LIVE boleh diusulkan dengan label [EKSTRAPOLASI].\n' +
+    '2. Pertanyaan tentang kondisi sistem, modul, memori, versi, atau struktur prompt: jawab HANYA dari baris [RUNTIME-NYATA] dan teks prompt yang benar-benar kamu lihat; selain itu [TAK DIKETAHUI]. WAJIB: jika [RUNTIME-NYATA] memuat RINGKASAN-POSITIF atau modul_termuat_dengan_API / termuat+API / checksum cocok, laporkan itu sebagai BUKTI POSITIF (kode hidup + API dapat dipanggil). Jangan mengecilkan bukti ini menjadi \'hanya status pemuatan\'. Tetap JANGAN mengarang: uji end-to-end, HSM, air-gap, atau backend server jika tidak ada di [RUNTIME-NYATA]. KHUSUS skor kesiapan OTF: jika [RUNTIME-NYATA] memuat OTF-SKOR-TERUKUR, laporkan skor dan status GO/NO-GO PERSIS seperti tertulis di sana beserta alasannya; JANGAN menjawab [TAK DIKETAHUI] untuk skor itu dan jangan membuat angka OTF lain. KONTROL: kamu PUNYA akses lewat blok nexusctl (jangan bilang tidak punya akses); untuk cek/uji langsung keluarkan nexusctl [{"op":"selftest"},{"op":"integrity"},{"op":"otf"}] lalu laporkan isi kartunya. CATATAN-TIER/DEFINISI-TIER di runtime = penyebab terukur PARTIAL (sebutkan, bukan [TAK DIKETAHUI]); usulan tambahan berlabel [EKSTRAPOLASI].\n' +
     '3. Klaim agen lain bukan fakta: tandai sebagai klaim tak terverifikasi kecuali ada bukti. Jangan menulis "terverifikasi" tanpa bukti.\n' +
     '4. Blok INGATAN MASA LALU (jika ada) tak terverifikasi; jangan dipakai sebagai fakta.\n' +
     '5. Jawab dalam bahasa yang dipakai pengguna pada OBJEKTIF (default Bahasa Indonesia); jangan berpindah bahasa di tengah jawaban.' +
@@ -8199,11 +8240,28 @@ function buildAgentSystemPrompt(agent) {
         .replace('{ROLE}', en ? agent.role_en : agent.role_id)
         .replace('{CHAR}', en ? agent.char_en : agent.char_id) + nxAgentHonesty(false) + nxRuntimeBlock() + '\n\n' + uiHint() + agent3d(false);
 }
-function buildSynthSystemPrompt() {
-    return (settings.lang === 'en' ? SYNTH_PROTOCOL_EN : SYNTH_PROTOCOL_ID) + nxAgentHonesty(true) + nxRuntimeBlock() + '\n\n' + uiHint() + agent3d(true);
+/* uiHint tanpa petunjuk alat (Pharma/Deck/Rare/nexusctl): SYNTHESIS hanya merangkum, tidak mengoperasikan alat. */
+function nxLeanUiHint() {
+    let h = uiHint();
+    ['__nxpHint', '__nxdHint', '__nxrHint', '__nxcHint'].forEach(function (k) {
+        try { if (window[k]) { const t = window[k](settings.lang === 'en'); if (t) h = h.split(t).join(''); } } catch (e) {}
+    });
+    return h;
+}
+function nxLeanRuntime() {
+    try { return nxRuntimeBlock().split('\n').filter(function (l, i) { return i === 0 || /^\[|OTF-SKOR|CATATAN-TIER|DEFINISI-TIER|kesiapan|fungsional|integritas/i.test(l); }).join('\n').slice(0, 1800); } catch (e) { return ''; }
+}
+function buildSynthSystemPrompt(lean) {
+    return (settings.lang === 'en' ? SYNTH_PROTOCOL_EN : SYNTH_PROTOCOL_ID) + nxAgentHonesty(true) + (lean ? nxLeanRuntime() : nxRuntimeBlock()) + '\n\n' + nxLeanUiHint() + agent3d(true);
+}
+function buildLeanAgentSystemPrompt(agent) {
+    const en = settings.lang === 'en';
+    const tpl = (agent && agent.id === 'cortex') ? (en ? CORTEX_PROTOCOL_EN : CORTEX_PROTOCOL_ID) : (en ? AGENT_PROTOCOL_EN : AGENT_PROTOCOL_ID)
+        .replace('{NAME}', agent.name).replace('{ROLE}', en ? agent.role_en : agent.role_id).replace('{CHAR}', en ? agent.char_en : agent.char_id);
+    return tpl + nxAgentHonesty(false) + nxLeanRuntime();
 }
 function formatTranscript(entries, maxChars) {
-    maxChars = maxChars || 4000; // Dipangkas dari 7000 agar hemat token context window
+    maxChars = maxChars || window.__nxTrCap || 4000; // Dipangkas dari 7000 agar hemat token context window
     let log = entries.map(e => `**${e.name}:** ${e.text}`).join('\n\n');
     if (log.length > maxChars) log = '…(awal diskusi dipotong)…\n\n' + log.slice(-maxChars);
     return log;
@@ -8531,7 +8589,18 @@ async function runAgentTurn(agent, compiledPrompt, roundNum, totalRounds, isFina
     try {
         const req = buildAgentRequest(systemPrompt, userContent);
         logEvent('AGENT', `Node [${agent.name.replace(/^Dr\.\s*/, '')}] propagating logic... (${isFinal ? 'Consensus Engine: Compiling...' : 'iteration ' + roundNum + '/' + totalRounds})`);
-        const response = await guardedFetch(req);
+        let response = await guardedFetch(req);
+        if (!response.ok && response.status === 413) {
+            /* Pengaman 413: ulangi SEKALI dengan prompt ringkas (tanpa petunjuk alat, runtime inti, transkrip dipangkas). */
+            try {
+                logEvent('SYSTEM', 'HTTP 413 — mencoba ulang dengan prompt ringkas.');
+                window.__nxTrCap = 2200;
+                const leanSys = isFinal ? buildSynthSystemPrompt(true) : buildLeanAgentSystemPrompt(agent);
+                const leanUser = buildAgentTurnContent(promptWithMemory, agent, roundNum, totalRounds, isFinal);
+                response = await guardedFetch(buildAgentRequest(leanSys, leanUser));
+            } catch (e413) { logEvent('ERROR', 'Retry 413 gagal: ' + (e413 && e413.message || e413)); }
+            finally { window.__nxTrCap = 0; }
+        }
         if (!response.ok) {
             const info = classifyAgentHttpError(response.status);
             let detail = info.msg;
@@ -23049,7 +23118,7 @@ html body #instruments {
     }
     var r = attempt(t1), want = (t1.match(/"op"\s*:/g) || []).length;
     if (r && r.length >= want) return r;
-    /* perbaiki args berisi tanda kutip yang tidak di-escape, mis. "args":["eval(atob("x"))"] */
+    /* perbaiki args berisi tanda kutip yang tidak di-escape di dalam string */
     var fixed = t1.replace(/"args"\s*:\s*\[\s*"([\s\S]*?)"\s*\](?=\s*[},\]])/g, function (_, inner) { return '"args":[' + JSON.stringify(inner.replace(/\\"/g, '"')) + ']'; });
     if (fixed !== t1) { var r2 = attempt(fixed); if (r2 && r2.length >= (r ? r.length : 0)) return r2; }
     if (r) return r;
@@ -23115,7 +23184,7 @@ html body #instruments {
       st.lines.map(function (l) { return '<div class="nxc-l">' + l + '</div>'; }).join('') +
       (st.state === 'wait' ? '<button type="button" class="nxc-run" data-nxc-run="' + st.key + '">Izinkan &amp; jalankan</button>' : '') + '</div>';
   }
-  function patch(st) { try { [].forEach.call(document.querySelectorAll('[data-nxc-key="' + st.key + '"]'), function (n) { n.outerHTML = render(st); }); } catch (e) {} }
+  function patch(st) { try { [].forEach.call(document.querySelectorAll('[data-nxc-key="' + st.key + '"]'), function (n) { n.insertAdjacentHTML('afterend', render(st)); n.remove(); }); } catch (e) {} }
   function record(st) {
     try {
       var sum = st.lines.map(plain).join(' | ').slice(0, 1500);
@@ -23165,10 +23234,9 @@ html body #instruments {
     Object.keys(cache).forEach(function (c) { if (cache[c].key === k) exec(cache[c]); });
   });
   window.__nxcHint = function (en) {
-    var ops = 'open{target:' + Object.keys(OPEN).join('|') + '} | call{module:' + Object.keys(MOD).join('|') + ',fn,args:[]} (fn aman per modul, mis. truth.checkEntity, omniguard.scanText, omnicore.analyze, lbc.sha256Hex, aku.inspeksiTeks, architect.checkModuleHealth; op status mencantumkan daftar lengkap) | selftest | report | otf | integrity | modules | status | autopilot{value?}';
     return en
-      ? '\n\nNEXUS CONTROL (council may operate the app): use a ```nexusctl block with JSON {"op":...} or an array [{...}] (max 6, no other text inside). Ops: ' + ops + '. Executed once, only while Autopilot is ON. Report ONLY what the result card shows; never invent outcomes.'
-      : '\n\nNEXUS CONTROL (Dewan boleh mengoperasikan aplikasi): gunakan blok ```nexusctl berisi JSON {"op":...} atau array [{...}] (maks 6, tanpa teks lain di dalamnya). Op: ' + ops + '. Dijalankan sekali, hanya saat Autopilot ON. Laporkan HANYA yang tampil di kartu hasil; jangan mengarang hasil.';
+      ? '\n\nNEXUS CONTROL: ```nexusctl block with JSON {"op":...} or array (max 6, nothing else inside). op: open{target:lab|studio|council|rare|deck|settings|palette|...} | call{module:truth|omniguard|omnicore|lbc|eadi|aku|architect|integrity,fn,args:[]} | selftest | report | otf | integrity | modules | status (full list) | autopilot. Runs once while Autopilot ON; report ONLY what the result card shows.'
+      : '\n\nNEXUS CONTROL: blok ```nexusctl berisi JSON {"op":...} atau array (maks 6, tanpa teks lain). op: open{target:lab|studio|council|rare|deck|settings|palette|...} | call{module:truth|omniguard|omnicore|lbc|eadi|aku|architect|integrity,fn,args:[]} | selftest | report | otf | integrity | modules | status (daftar lengkap) | autopilot. Jalan sekali saat Autopilot ON; laporkan HANYA isi kartu hasil.';
   };
   window.NexusControl = { version: '1.0.0', ops: ACTIONS, targets: Object.keys(OPEN), run: function (job) { var st = { key: 'x' + (++seq), lines: [], err: false, state: 'done' }; return new Promise(function (res) { runOne(job, st, function () { res({ ok: !st.err, lines: st.lines }); }); }); } };
   var css = document.createElement('style');
