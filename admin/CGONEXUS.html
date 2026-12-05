@@ -6661,7 +6661,7 @@ async function nxTryHandleSystemCommand(userText) {
 
 /* ── OTF-SKOR TERUKUR (deterministik, dari bukti runtime; bukan karangan model) ──
    skor = 50% fungsional-klien + 30% kesiapan-produksi + 20% self-test (jika belum diuji: fungsional).
-   GO hanya jika: skor>=75, integritas bukan COMPROMISED, tak ada self-test gagal,
+   GO hanya jika: skor>=75, integritas VERIFIED, tak ada self-test gagal,
    semua modul wajib termuat & OK, DeviceIdentity terpasang (atau diasumsikan oleh pengguna). */
 function nxOtfAssessment(opts) {
   opts = opts || {};
@@ -6679,6 +6679,9 @@ function nxOtfAssessment(opts) {
     const failed = fn.failed || [];
     if (failed.length) reasons.push('self-test gagal: ' + failed.join(','));
     if (v.integrity === 'COMPROMISED') reasons.push('integritas COMPROMISED');
+    else if (v.integrity !== 'VERIFIED') reasons.push(v.integrity === 'UNVERIFIED'
+      ? 'pemeriksaan integritas belum selesai (tunggu sekitar 30 detik lalu ulangi)'
+      : 'integritas ' + (v.integrity || 'tidak diketahui') + ', modul wajib belum semuanya terbukti OK');
     const reqBad = rows.filter(function (r) { return r.status === 'MISSING' || r.status === 'MISMATCH' || r.status === 'DRIFT'; });
     if (reqBad.length) reasons.push('modul bermasalah: ' + reqBad.map(function (r) { return r.id + ' ' + r.status; }).join(', '));
     let dev = false;
@@ -6824,7 +6827,19 @@ function nxRuntimeFacts() {
     ].concat(nxIntegrityFacts(T)).join('; ') + '.';
   } catch (e) { return ''; }
 }
-function nxRuntimeBlock() { const f = nxRuntimeFacts(); return f ? '\n\n' + f : ''; }
+/* Waktu perangkat untuk Dewan: tanpa ini model menebak tanggal hari ini */
+function nxNowLine() {
+    try {
+        const d = new Date(), p = n => String(n).padStart(2, '0');
+        const off = -d.getTimezoneOffset(), a = Math.abs(off);
+        const stamp = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) +
+            ' (UTC' + (off < 0 ? '-' : '+') + p(Math.floor(a / 60)) + ':' + p(a % 60) + ')';
+        return settings.lang === 'en'
+            ? '[DEVICE-TIME] Now: ' + stamp + ' per the user device clock. Treat this as today when judging past and future dates.'
+            : '[WAKTU-PERANGKAT] Sekarang: ' + stamp + ' menurut jam perangkat pengguna. Anggap ini hari ini saat menilai tanggal lampau atau mendatang.';
+    } catch (e) { return ''; }
+}
+function nxRuntimeBlock() { const t = nxNowLine(), f = nxRuntimeFacts(), b = [t, f].filter(Boolean).join('\n'); return b ? '\n\n' + b : ''; }
 function nxAgentHonesty(isSynth) {
   const en = settings.lang === 'en';
   if (en) {
