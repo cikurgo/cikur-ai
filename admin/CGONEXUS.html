@@ -6449,12 +6449,15 @@ window.__nxSystemTestRunning = false;
 /* ── Cek per-modul: "cek Omni", "cek LBC apakah berfungsi" → laporan fokus modul (data nyata, bukan karangan model) ── */
 function nxModuleKey(text) {
   var t = String(text || '').toLowerCase();
+  /* "NexusLBC"/"NexusAku" (tanpa spasi) tetap dikenali */
+  t = t.replace(/\bnexus[_-]?(?=(?:omni|truth|eadi|lbc|aku|pharma|deck|architect|arsitek))/g, 'nexus ');
   if (/omni\s*-?\s*core/.test(t)) return 'NexusOmniCoreV3';
   if (/omni\s*-?\s*guard|\bomni\b|sentinel|aegis/.test(t)) return 'NexusOmniGuard';
   if (/\btruth\b/.test(t)) return 'NexusTruth';
   if (/\beadi\b/.test(t)) return 'NexusEADI';
   if (/\blbc\b/.test(t)) return 'NexusLBC';
-  if (/\baku\b/.test(t)) return 'NexusAku';
+  /* "aku" juga berarti "saya": hanya dianggap modul bila konteksnya jelas */
+  if (/\bnexus\s+aku\b(?!\s+(?:mau|ingin|pengen|akan|sedang|lagi|sudah|belum|bisa|minta|butuh))|\b(?:modul|module|gerbang)\s+aku\b|\baku\.[a-z]|\b(?:cek|ceklis|periksa|pemeriksaan|uji|audit|check|status)\s+(?:si\s+)?aku\b(?=\s*(?:$|[?.!,]|(?:apakah\s+)?(?:(?:masih|sudah)\s+)?berfungsi))/.test(t)) return 'NexusAku';
   if (/pharma|farmasi/.test(t)) return 'NexusPharma';
   if (/deck\s*-?\s*ai/.test(t)) return 'NexusDeckAI';
   if (/\bdeck\b/.test(t)) return 'NexusDeck';
@@ -23310,6 +23313,21 @@ html body #instruments {
   function wiringText() {
     var w = wiring(); return '=== UJI INTEGRASI DEWAN <-> NEXUS ===\n' + w.results.map(function (x) { return (x.ok ? 'OK    ' : 'GAGAL ') + x.name + (x.d ? ' [' + x.d + ']' : ''); }).join('\n') + '\nhasil: ' + w.pass + '/' + w.total + ' lulus' + (w.ok ? ' — integrasi terhubung penuh.' : ' — perbaiki baris GAGAL di atas.');
   }
+  /* Kartu dipotong 700 karakter: taruh skor/kesimpulan di depan, daftar panjang diringkas */
+  function brief(fn, v) {
+    if (!/^(selfTest|runFutureDiagnostics)$/.test(fn) || !v || typeof v !== 'object') return v;
+    if (Array.isArray(v.results)) {
+      var gagal = [], skip = 0, lulus = 0;
+      v.results.forEach(function (x) {
+        if (x.status === 'SKIP' || x.ok === null) skip++;
+        else if (x.status === 'FAIL' || x.ok === false) gagal.push(String(x.name || x.n || '?') + ((x.d || x.detail) ? ' (' + String(x.d || x.detail).slice(0, 80) + ')' : ''));
+        else lulus++;
+      });
+      return { ok: !gagal.length, lulus: lulus, total: v.results.length, skip: skip, gagal: gagal };
+    }
+    if (v.message !== undefined) return Object.assign({ ok: v.ok, message: v.message }, v);
+    return v;
+  }
   function callMod(job, st, done) {
     var mk = String(job.module || job.modul || '').toLowerCase().replace(/^nexus/, '').replace(/[^a-z]/g, '');
     var M = MOD[mk];
@@ -23321,12 +23339,14 @@ html body #instruments {
       return;
     }
     var obj = window[M[0]];
+    if ((fn === 'ops' || fn === 'version') && obj && obj[fn] !== undefined && typeof obj[fn] !== 'function') { st.lines.push(esc(mk + '.' + fn + ' → ' + fmt(obj[fn]))); return done(); }
     if (!obj || typeof obj[fn] !== 'function') { st.lines.push(esc(mk) + '.' + esc(fn) + ': fungsi tidak ada di modul yang termuat'); st.err = true; return done(); }
-    var args = Array.isArray(job.args) ? job.args.slice(0, 4) : (job.args !== undefined ? [job.args] : []);
+    var args = Array.isArray(job.args) ? job.args.slice(0, 6) : (job.args !== undefined ? [job.args] : []);
     args = args.map(function (a) { return typeof a === 'string' ? a.slice(0, 4000) : a; });
     if (mk === 'omnicore' && fn === 'analyze' && args.length === 1) args = ['generic', args[0]];
     if (mk === 'pharma' && (fn === 'checkLipinski' || fn === 'evaluateDrugLikeness')) {
       /* Fungsi ini POSISIONAL (mw, logP, donor, akseptor[, rotB, psa]); objek/NaN akan menghasilkan GAGAL palsu → petakan & validasi. */
+      if (args.length === 1 && typeof args[0] === 'string' && /^\s*-?\d+(?:\.\d+)?(?:\s*[,; ]\s*-?\d+(?:\.\d+)?)+\s*$/.test(args[0])) args = args[0].trim().split(/[\s,;]+/);
       var o0 = args[0];
       function pick(o, names) { for (var q = 0; q < names.length; q++) { if (o[names[q]] !== undefined) return o[names[q]]; } return undefined; }
       if (o0 && typeof o0 === 'object' && !Array.isArray(o0)) args = [pick(o0, ['mw', 'MW']), pick(o0, ['logP', 'logp', 'LogP']), pick(o0, ['hbd', 'HBD', 'donors', 'hBondDonors']), pick(o0, ['hba', 'HBA', 'acceptors', 'hBondAcceptors']), pick(o0, ['rotB', 'rotatableBonds']), pick(o0, ['psa', 'PSA', 'polarSurfaceArea'])];
@@ -23336,7 +23356,7 @@ html body #instruments {
     }
     if (mk === 'omniguard' && (fn === 'scanText' || fn === 'scan')) { fn = 'scan'; args = [String(args[0] == null ? '' : args[0]).replace(/^```\w*\n?|\n?```$/g, ''), 'nexusctl']; }
     var r; try { r = obj[fn].apply(obj, args); } catch (e) { st.lines.push(esc(mk + '.' + fn) + ' gagal: ' + esc(e && e.message || e)); st.err = true; return done(); }
-    Promise.resolve(r).then(function (v) { st.lines.push(esc(mk + '.' + fn + ' → ' + fmt(v))); done(); },
+    Promise.resolve(r).then(function (v) { var s = brief(fn, v); if (s !== v && s.gagal && s.gagal.length) st.err = true; st.lines.push(esc(mk + '.' + fn + ' → ' + fmt(s))); done(); },
       function (e) { st.lines.push(esc(mk + '.' + fn) + ' gagal: ' + esc(e && e.message || e)); st.err = true; done(); });
   }
   var cache = {}, seq = 0;
@@ -23517,12 +23537,15 @@ html body #instruments {
     }
     if (/lipinski/.test(t)) {
       var mw = t.match(/\bmw\s*[:=]?\s*(\d+(?:\.\d+)?)/), lp = t.match(/\blogp\s*[:=]?\s*(-?\d+(?:\.\d+)?)/), hd = t.match(/\bhbd\s*[:=]?\s*(\d+)/), ha = t.match(/\bhba\s*[:=]?\s*(\d+)/);
+      if (mw && lp && hd && ha) jobs = jobs.filter(function (j) { return !(j.fn === 'checkLipinski' && !j.args); });
       if (mw && lp && hd && ha) add({ op: 'call', module: 'pharma', fn: 'checkLipinski', args: [+mw[1], +lp[1], +hd[1], +ha[1]] });
     }
-    if (/self-?\s?test/.test(t)) add({ op: 'selftest' });
-    if (/\bintegrity\b|\bintegritas\b/.test(t)) add({ op: 'integrity' });
-    if (/\botf\b/.test(t) && (explicit || /skor|score|status/.test(t))) add({ op: 'otf' });
-    if (/\bwiring\b|integrasi\s+dewan/.test(t)) add({ op: 'wiring' });
+    /* kata kunci dicari di teks TANPA token modul.fn (agar "lbc.selfTest" tidak ikut menjalankan selftest global) */
+    var kw = t; hits.forEach(function (h) { var tok = raw.slice(h.start, h.end).toLowerCase(); if (MOD[h.mod] && MOD[h.mod][1].some(function (f) { return f.toLowerCase() === h.fn.toLowerCase(); })) kw = kw.split(tok).join(' '); });
+    if (/self-?\s?test/.test(kw)) add({ op: 'selftest' });
+    if (/\bintegrity\b|\bintegritas\b/.test(kw)) add({ op: 'integrity' });
+    if (/\botf\b/.test(kw) && (explicit || /skor|score|status/.test(kw))) add({ op: 'otf' });
+    if (/\bwiring\b|integrasi\s+dewan/.test(kw)) add({ op: 'wiring' });
     if (/\b(buka|open)\b/.test(t)) TARGET_WORDS.forEach(function (w) { if (new RegExp(w[0], 'i').test(raw) && OPEN[w[1]]) add({ op: 'open', target: w[1] }); });
     /* buka lab SEBELUM analisis bila keduanya ada */
     jobs.sort(function (a, b) { return (a.op === 'open' ? 0 : 1) - (b.op === 'open' ? 0 : 1); });
