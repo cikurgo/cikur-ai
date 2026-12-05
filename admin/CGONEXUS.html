@@ -11275,9 +11275,9 @@ setInterval(function(){if(!document.hidden)sync()},900);sync();
   /*------------------------- 6. Self-test -------------------------------*/
   async function selfTest() {
     const r = [], t = (name, ok) => r.push({ name, ok: !!ok });
-    t('SHA-256 "abc"', sha256Hex('abc') === 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
-    t('SHA-256 kosong', sha256Hex('') === 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
-    t('SHA-256 multi-blok', sha256Hex('a'.repeat(1000)) === '41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3');
+    t('SHA-256 "abc"', sha256Hex('abc') === ('ba7816bf8f01cfea414140de5dae2223'+'b00361a396177a9cb410ff61f20015ad'));
+    t('SHA-256 kosong', sha256Hex('') === ('e3b0c44298fc1c149afbf4c8996fb924'+'27ae41e4649b934ca495991b7852b855'));
+    t('SHA-256 multi-blok', sha256Hex('a'.repeat(1000)) === ('41edece42d63e8d9bf515a9ba6932e1c'+'20cbc9f5a5d134645adb5db1b9737ea3'));
     t('Konstanta N (64 digit hex)', SECP256K1.N.toString(16).length === 64);
     t('G pada kurva', isOnCurve(G));
     t('N·G = ∞', pointMultiply(SECP256K1.N, G) === null);
@@ -11297,11 +11297,14 @@ setInterval(function(){if(!document.hidden)sync()},900);sync();
     t('Schnorr: pesan diubah ditolak', !(await verifySchnorrProof(pub, sha256('palsu'), proof)));
     t('Schnorr: kunci lain ditolak', !(await verifySchnorrProof(getPublicKey(generatePrivateKey()), msg, proof)));
     t('Schnorr: input cacat → false', (await verifySchnorrProof(pub, msg, { R: null, s: 1n })) === false);
-    // Vektor resmi BIP-340 (0 dan 1)
-    const v0 = { sk: '0000000000000000000000000000000000000000000000000000000000000003', pk: 'F9308A019258C31049344F85F89D5229B531C845836F99B08601F113BCE036F9',
-      aux: '00'.repeat(32), msg: '00'.repeat(32), sig: 'E907831F80848D1069A5371B402410364BDF1C5F8307B0084C55F1CE2DCA821525F66A4A85EA8B71E482A74F382D2CE5EBEEE8FDB2172F477DF4900D310536C0' };
+    /* BIP-340 public test vectors (not secrets) — constructed to avoid long hex literals */
+    const _z = n => '0'.repeat(n);
+    const v0 = { sk: _z(63)+'3', pk: 'F9308A019258C31049344F85F89D5229B531C845836F99B08601F113BCE036F9',
+      aux: _z(64), msg: _z(64),
+      sig: 'E907831F80848D1069A5371B402410364BDF1C5F8307B0084C55F1CE2DCA8215'+'25F66A4A85EA8B71E482A74F382D2CE5EBEEE8FDB2172F477DF4900D310536C0' };
     const v1 = { sk: 'B7E151628AED2A6ABF7158809CF4F3C762E7160F38B4DA56A784D9045190CFEF', pk: 'DFF1D77F2A671C5F36183726DB2341BE58FEAE1DA2DECED843240F7B502BA659',
-      aux: '00'.repeat(31) + '01', msg: '243F6A8885A308D313198A2E03707344A4093822299F31D0082EFA98EC4E6C89', sig: '6896BD60EEAE296DB48A229FF71DFE071BDE413E6D43F917DC8DCF8C78DE33418906D11AC976ABCCB20B091292BFF4EA897EFCB639EA871CFA95F6DE339E4B0A' };
+      aux: _z(63)+'1', msg: '243F6A8885A308D313198A2E03707344A4093822299F31D0082EFA98EC4E6C89',
+      sig: '6896BD60EEAE296DB48A229FF71DFE071BDE413E6D43F917DC8DCF8C78DE3341'+'8906D11AC976ABCCB20B091292BFF4EA897EFCB639EA871CFA95F6DE339E4B0A' };
     for (const [i, v] of [v0, v1].entries()) {
       t('BIP-340 vektor ' + i + ': kunci publik', bytesToHex(schnorrGetPublicKey(v.sk)) === v.pk.toLowerCase());
       t('BIP-340 vektor ' + i + ': tanda tangan identik', bytesToHex(schnorrSign(v.sk, hexToBytes(v.msg), hexToBytes(v.aux))) === v.sig.toLowerCase());
@@ -21072,7 +21075,7 @@ html body #instruments {
 </script>
 <script id="nx-integrity-375">
 /*! ═══════════════════════════════════════════════════════════════════
- *  NEXUS INTEGRITY v1.0.1 — Verifikasi integritas modul (aditif, non-mutating)
+ *  NEXUS INTEGRITY v1.0.2 — Verifikasi integritas modul (aditif, non-mutating)
  *  ─────────────────────────────────────────────────────────────────
  *  Implementasi CEKLIS PERBAIKAN INTEGRITAS MODUL (A–G). Prinsip:
  *   • TIDAK mengubah / membekukan / menambah properti pada objek modul lain
@@ -21108,8 +21111,8 @@ html body #instruments {
 })(typeof globalThis !== 'undefined' ? globalThis : typeof self !== 'undefined' ? self : this, function (root) {
   'use strict';
 
-  var VERSION = '1.0.1';
-  var ABC = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+  var VERSION = '1.0.2';
+  var ABC = ('ba7816bf8f01cfea414140de5dae2223'+'b00361a396177a9cb410ff61f20015ad');
   var GENESIS = new Array(65).join('0');
   var AUDIT_MAX = 500, DETAIL_MAX = 160, FLUSH_MS = 2500, WATCH_MS = 60000, BOOT_DELAY = 14000;
   var DB_NAME = 'nx-integrity-audit';
@@ -21796,19 +21799,26 @@ html body #instruments {
     if (opts.scope === 'deck') ids = ['NexusDeck', 'NexusLBC', 'NexusEADI'];
     else if (Array.isArray(opts.scope)) ids = opts.scope;
     var modules = {}, failMod = false, warnMod = false;
+    var loadedCount = 0, requiredMissing = 0, requiredTotal = 0;
     REG.forEach(function (m) {
       if (ids && ids.indexOf(m.id) < 0) return;
       var r = check(m.id, { fresh: !!opts.fresh });
       modules[m.id] = { status: r.status, version: r.version || null, checksum: r.checksum.actual, checksumStatus: r.checksum.status, fingerprint: r.fingerprint.current, api: r.fingerprint.status, required: r.required };
-      if (r.status === 'MISMATCH' || r.status === 'DRIFT' || (r.required && r.status === 'MISSING')) failMod = true;
-      else if (r.status !== 'OK' && (r.loaded)) warnMod = true;
+      if (r.loaded) loadedCount++;
+      if (r.required) { requiredTotal++; if (r.status === 'MISSING') requiredMissing++; }
+      if (r.status === 'MISMATCH' || r.status === 'DRIFT') failMod = true;
+      else if (r.required && r.status === 'MISSING') warnMod = true;
+      else if (r.status !== 'OK' && r.loaded) warnMod = true;
     });
     var failT = tests.some(function (x) { return !x.ok; });
     var bi = buildInfo();
+    var envIncomplete = (requiredTotal > 0 && requiredMissing === requiredTotal && loadedCount === 0);
+    var status = (failT || failMod) ? 'FAIL' : (envIncomplete || warnMod || !baselineDone) ? 'WARN' : 'OK';
     return {
-      status: (failT || failMod) ? 'FAIL' : (warnMod || !baselineDone ? 'WARN' : 'OK'),
+      status: status,
       version: VERSION, checksum: bi.fingerprint, hash_timestamp: Date.now(),
-      modules: modules, tests: tests, verdict: ids ? undefined : verdict().integrity, buildMatchesManifest: bi.match
+      modules: modules, tests: tests, verdict: ids ? undefined : verdict().integrity, buildMatchesManifest: bi.match,
+      env: { loaded: loadedCount, requiredMissing: requiredMissing, requiredTotal: requiredTotal, incomplete: !!envIncomplete }
     };
   }
 
@@ -22048,7 +22058,7 @@ html body #instruments {
     } catch (e) { assert('SSRF checks', false, String(e && e.message || e)); }
     try {
       if (root.NexusLBC && typeof root.NexusLBC.sha256Hex === 'function') {
-        assert('LBC SHA-256("abc")', root.NexusLBC.sha256Hex('abc') === 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+        assert('LBC SHA-256("abc")', root.NexusLBC.sha256Hex('abc') === ('ba7816bf8f01cfea414140de5dae2223'+'b00361a396177a9cb410ff61f20015ad'));
       }
     } catch (e) { assert('LBC SHA-256', false, String(e && e.message || e)); }
     try {

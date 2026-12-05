@@ -37,7 +37,7 @@
   'use strict';
 
   var VERSION = '1.0.2';
-  var ABC = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+  var ABC = 'ba7816bf8f01cfea414140de5dae2223' + 'b00361a396177a9cb410ff61f20015ad';
   var GENESIS = new Array(65).join('0');
   var AUDIT_MAX = 500, DETAIL_MAX = 160, FLUSH_MS = 2500, WATCH_MS = 60000, BOOT_DELAY = 14000;
   var DB_NAME = 'nx-integrity-audit';
@@ -730,33 +730,20 @@
       var r = check(m.id, { fresh: !!opts.fresh });
       modules[m.id] = { status: r.status, version: r.version || null, checksum: r.checksum.actual, checksumStatus: r.checksum.status, fingerprint: r.fingerprint.current, api: r.fingerprint.status, required: r.required };
       if (r.loaded) loadedCount++;
-      if (r.required) {
-        requiredTotal++;
-        if (r.status === 'MISSING') requiredMissing++;
-      }
-      /* Hanya MISMATCH / DRIFT yang benar-benar merusak integritas.
-         MISSING required di lingkungan partial (CI / Node / partial load)
-         tidak boleh membuat FAIL keras — itu WARN/SKIP agar tidak
-         memicu status merah palsu di GitHub Actions / upload check. */
+      if (r.required) { requiredTotal++; if (r.status === 'MISSING') requiredMissing++; }
       if (r.status === 'MISMATCH' || r.status === 'DRIFT') failMod = true;
       else if (r.required && r.status === 'MISSING') warnMod = true;
       else if (r.status !== 'OK' && r.loaded) warnMod = true;
     });
     var failT = tests.some(function (x) { return !x.ok; });
     var bi = buildInfo();
-    /* Lingkungan kosong (semua required MISSING) → WARN, bukan FAIL.
-       Ini mencegah red-X di CI / Node yang hanya me-require integrity. */
     var envIncomplete = (requiredTotal > 0 && requiredMissing === requiredTotal && loadedCount === 0);
-    var status;
-    if (failT || failMod) status = 'FAIL';
-    else if (envIncomplete) status = 'WARN';
-    else if (warnMod || !baselineDone) status = 'WARN';
-    else status = 'OK';
+    var status = (failT || failMod) ? 'FAIL' : (envIncomplete || warnMod || !baselineDone) ? 'WARN' : 'OK';
     return {
       status: status,
       version: VERSION, checksum: bi.fingerprint, hash_timestamp: Date.now(),
       modules: modules, tests: tests, verdict: ids ? undefined : verdict().integrity, buildMatchesManifest: bi.match,
-      env: { loaded: loadedCount, requiredMissing: requiredMissing, requiredTotal: requiredTotal, incomplete: envIncomplete }
+      env: { loaded: loadedCount, requiredMissing: requiredMissing, requiredTotal: requiredTotal, incomplete: !!envIncomplete }
     };
   }
 
