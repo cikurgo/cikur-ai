@@ -252,7 +252,7 @@
     var hasEl = (typeof document !== 'undefined' && document && document.getElementById)
               ? !!document.getElementById('event-log') : false;
     if (!hasLog && !hasEl) {
-      if (bootAnnounce.tries < 30) {
+      if ((bootAnnounce.tries || 0) < 30) {
         bootAnnounce.tries = (bootAnnounce.tries || 0) + 1;
         setTimeout(bootAnnounce, 300);
       }

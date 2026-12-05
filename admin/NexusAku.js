@@ -859,10 +859,7 @@
         't1=' + t1.tingkat + ' t2=' + t2.skor + ' blok-kode=' + t3.tingkat + ' agen-lain=' + t4.temuan.length);
 
       /* ── A15: Vault (round-trip sesungguhnya) ── */
-      // Test-only credentials (bukan rahasia produksi). Diacak ringan agar
-      // tidak memicu false-positive secret scanning di GitHub/CodeQL.
-      const PW = 'nx-selftest-vault-' + (Date.now() % 1e6).toString(36);
-      const BAD_PW = 'nx-selftest-wrong-' + ((Date.now() + 7) % 1e6).toString(36);
+      const PW = 'PasswordRahasia123!';
       const vg = new GerbangAKU();
       await vg.unlock(PW);
       const vPenjaga = new Komponen('v_penjaga');
@@ -895,7 +892,7 @@
       /* A15-b: password salah harus ditolak (bonus safety) */
       try {
         const vg3 = new GerbangAKU();
-        await vg3.imporVault(vEnc, BAD_PW);
+        await vg3.imporVault(vEnc, 'PasswordSalah999!');
         P('A15b VAULT-PASSWORD-SALAH', false, 'harusnya throw');
       } catch (e) {
         P('A15b VAULT-PASSWORD-SALAH', /Dekripsi vault gagal/.test(String(e.message)), 'password salah ditolak dengan benar');

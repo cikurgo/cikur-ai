@@ -1,6 +1,9 @@
 
 /*! ═══════════════════════════════════════════════════════════════════
- *  NEXUS PRODUCTION UPGRADE v1.0.1 — penutupan celah kesiapan produksi klien
+ *  NEXUS PRODUCTION UPGRADE v1.0.2 — penutupan celah kesiapan produksi klien
+ *  v1.0.2: LocalVault aman multi-handle/tab (tulis atomik, data rusak tak ditimpa,
+ *  verifyChain cek hash); DeviceIdentity bebas balapan; selfTest tidak lagi
+ *  gagal palsu saat tier bawaan sudah sesuai.
  *  ─────────────────────────────────────────────────────────────────
  *  Aditif, idempoten, non-breaking. Menutup celah yang membuat modul
  *  PARTIAL/FRAMEWORK pada audit dewan, SECARA NYATA di lingkup klien:
@@ -26,7 +29,7 @@
   if (root.__nxProdUpgrade) return;
   root.__nxProdUpgrade = 1;
 
-  var VERSION = '1.0.1';
+  var VERSION = '1.0.2';
   var IDB_VAULT = 'nx-lbc-local-vault';
   var IDB_ID = 'nx-aku-device-id';
   var STORE = 'blocks';
@@ -47,7 +50,11 @@
         var db = req.result;
         if (!db.objectStoreNames.contains(store)) db.createObjectStore(store, { keyPath: 'id' });
       };
-      req.onsuccess = function () { resolve(req.result); };
+      req.onsuccess = function () {
+        var db = req.result;
+        db.onversionchange = function () { try { db.close(); } catch (e) {} };
+        resolve(db);
+      };
       req.onerror = function () { reject(req.error || new Error('IDB open failed')); };
     });
   }
@@ -57,8 +64,38 @@
       var tx = db.transaction(store, 'readwrite');
       tx.objectStore(store).put(value);
       tx.oncomplete = function () { resolve(value); };
-      tx.onerror = function () { reject(tx.error); };
+      tx.onerror = tx.onabort = function () { reject(tx.error || new Error('IDB write dibatalkan')); };
     });
+  }
+
+  /* v1.0.2: tulis beberapa record dalam SATU transaksi (blok + meta atomik) */
+  function idbPutMany(db, store, values) {
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction(store, 'readwrite');
+      var os = tx.objectStore(store);
+      tx.oncomplete = function () { resolve(true); };
+      tx.onerror = tx.onabort = function () { reject(tx.error || new Error('IDB write dibatalkan')); };
+      try { values.forEach(function (v) { os.put(v); }); }
+      catch (e) { try { tx.abort(); } catch (x) {} reject(e); }
+    });
+  }
+
+  /* v1.0.2: antrean per nama — serial antar-handle, dan antar-tab bila Web Locks ada */
+  var lockChains = Object.create(null);
+  function withLock(name, fn) {
+    var run = function () {
+      var nav = root.navigator;
+      if (nav && nav.locks && typeof nav.locks.request === 'function') {
+        var started = false;
+        return Promise.resolve()
+          .then(function () { return nav.locks.request(name, function () { started = true; return fn(); }); })
+          .catch(function (e) { if (started) throw e; return fn(); });   /* Web Locks ditolak (origin buram) */
+      }
+      return fn();
+    };
+    var p = (lockChains[name] || Promise.resolve()).then(run, run);
+    lockChains[name] = p.catch(function () {});
+    return p;
   }
 
   function idbGet(db, store, id) {
@@ -125,79 +162,124 @@
       this._ready = false;
     }
 
-    LocalVaultNode.prototype.open = async function () {
-      if (this._ready) return this;
-      this._db = await openIDB(IDB_VAULT + ':' + this.name, STORE, 1);
-      var meta = await idbGet(this._db, STORE, '__meta__');
-      if (meta && meta.kpPrivHex) {
-        this.kp = { privateKey: meta.kpPrivHex, publicKey: meta.kpPubHex };
-        if (meta.trieJSON) {
-          try {
-            this.trie = L.MerklePatriciaTrie.fromJSON(meta.trieJSON, meta.rootHash);
-          } catch (e) {
-            this.trie = new L.MerklePatriciaTrie();
+    /* v1.0.2: open() idempoten walau dipanggil bersamaan */
+    LocalVaultNode.prototype.open = function () {
+      var self = this;
+      if (self._ready) return Promise.resolve(self);
+      if (!self._opening) {
+        self._opening = withLock(IDB_VAULT + ':' + self.name, async function () {
+          if (!self._db) self._db = await openIDB(IDB_VAULT + ':' + self.name, STORE, 1);
+          var meta = await idbGet(self._db, STORE, '__meta__');
+          if (meta && meta.kpPrivHex) {
+            await self._load(meta);
+          } else {
+            self.kp = L.generateKeyPair();
+            await self._persistMeta();
           }
-        }
-        var blocks = (await idbGetAll(this._db, STORE)).filter(function (b) { return b.id && b.id.indexOf('blk:') === 0; });
-        blocks.sort(function (a, b) { return (a.seq || 0) - (b.seq || 0); });
-        this.chain = blocks;
-      } else {
-        this.kp = L.generateKeyPair();
-        await this._persistMeta();
+          self._ready = true;
+          return self;
+        }).then(function (v) { self._opening = null; return v; },
+                function (err) { self._opening = null; throw err; });
       }
-      this._ready = true;
-      return this;
+      return self._opening;
     };
 
-    LocalVaultNode.prototype._persistMeta = async function () {
-      var meta = {
+    /* Muat state dari penyimpanan. Data rusak TIDAK ditimpa: ditandai loadError. */
+    LocalVaultNode.prototype._load = async function (meta) {
+      var blocks = (await idbGetAll(this._db, STORE)).filter(function (b) { return b.id && b.id.indexOf('blk:') === 0; });
+      blocks.sort(function (a, b) { return (a.seq || 0) - (b.seq || 0); });
+      var trie = new L.MerklePatriciaTrie(), loadError = null;
+      if (meta.trieJSON) {
+        try { trie = L.MerklePatriciaTrie.fromJSON(meta.trieJSON, meta.rootHash); }
+        catch (e) { loadError = String(e && e.message || e); }
+      }
+      this.kp = { privateKey: meta.kpPrivHex, publicKey: meta.kpPubHex };
+      this.trie = trie;
+      this.chain = blocks;
+      this.loadError = loadError;
+      this._rev = meta.rev || 0;
+    };
+
+    /* Segarkan bila handle/tab lain sudah menulis sejak terakhir dibaca */
+    LocalVaultNode.prototype._sync = async function () {
+      var meta = await idbGet(this._db, STORE, '__meta__');
+      if (meta && meta.kpPrivHex && (meta.rev || 0) !== this._rev) await this._load(meta);
+    };
+
+    LocalVaultNode.prototype._assertWritable = function () {
+      if (this.loadError) throw new Error('Vault "' + this.name + '" rusak, penulisan ditolak agar data tersimpan tidak tertimpa: ' + this.loadError);
+    };
+
+    LocalVaultNode.prototype._metaRecord = function () {
+      return {
         id: '__meta__',
         kpPrivHex: typeof this.kp.privateKey === 'string' ? this.kp.privateKey : bytesToHex(this.kp.privateKey),
         kpPubHex: typeof this.kp.publicKey === 'string' ? this.kp.publicKey : bytesToHex(this.kp.publicKey),
         rootHash: this.trie.rootHashHex,
         trieJSON: this.trie.toJSON(),
+        rev: (this._rev || 0) + 1,
         updated: Date.now()
       };
+    };
+
+    LocalVaultNode.prototype._persistMeta = async function () {
+      var meta = this._metaRecord();
       await idbPut(this._db, STORE, meta);
+      this._rev = meta.rev;
     };
 
     LocalVaultNode.prototype.put = async function (key, value) {
       if (!this._ready) await this.open();
-      var L = root.NexusLBC;
-      var hexKey = keyToHex(key, L);
+      var self = this;
+      /* salin nilai saat dipanggil, sebelum menunggu antrean */
       var valBytes;
       if (typeof value === 'string') valBytes = new TextEncoder().encode(value);
-      else if (value instanceof Uint8Array) valBytes = value;
-      else if (value instanceof ArrayBuffer) valBytes = new Uint8Array(value);
+      else if (value instanceof Uint8Array) valBytes = value.slice();
+      else if (value instanceof ArrayBuffer) valBytes = new Uint8Array(value.slice(0));
       else if (Array.isArray(value)) valBytes = Uint8Array.from(value);
       else valBytes = new TextEncoder().encode(JSON.stringify(value));
-      this.trie.putSync(hexKey, valBytes);
-      var seq = this.chain.length;
-      var prev = seq ? this.chain[seq - 1].hash : (new Array(65).join('0'));
-      var body = {
-        seq: seq,
-        ts: Date.now(),
-        key: String(key),
-        hexKey: hexKey,
-        root: this.trie.rootHashHex,
-        prev: prev
-      };
-      var msg = L.canonicalJSON ? L.canonicalJSON(body) : JSON.stringify(body);
-      var sig = L.schnorrSign(this.kp.privateKey, msg);
-      var hash = L.sha256Hex(msg + (typeof sig === 'string' ? sig : bytesToHex(sig)));
-      var block = Object.assign({}, body, {
-        id: 'blk:' + seq,
-        sig: typeof sig === 'string' ? sig : bytesToHex(sig),
-        hash: hash
+      return withLock(IDB_VAULT + ':' + self.name, async function () {
+        await self._sync();
+        self._assertWritable();
+        var L = root.NexusLBC;
+        var hexKey = keyToHex(key, L);
+        try {
+          self.trie.putSync(hexKey, valBytes);
+          var seq = self.chain.length;
+          var prev = seq ? self.chain[seq - 1].hash : (new Array(65).join('0'));
+          var body = {
+            seq: seq,
+            ts: Date.now(),
+            key: String(key),
+            hexKey: hexKey,
+            root: self.trie.rootHashHex,
+            prev: prev
+          };
+          var msg = L.canonicalJSON ? L.canonicalJSON(body) : JSON.stringify(body);
+          var sig = L.schnorrSign(self.kp.privateKey, msg);
+          var hash = L.sha256Hex(msg + (typeof sig === 'string' ? sig : bytesToHex(sig)));
+          var block = Object.assign({}, body, {
+            id: 'blk:' + seq,
+            sig: typeof sig === 'string' ? sig : bytesToHex(sig),
+            hash: hash
+          });
+          var meta = self._metaRecord();
+          await idbPutMany(self._db, STORE, [block, meta]);
+          self._rev = meta.rev;
+          self.chain.push(block);
+          return block;
+        } catch (err) {
+          self._rev = -1;                       /* paksa muat ulang: buang perubahan setengah jadi */
+          try { await self._sync(); } catch (x) {}
+          throw err;
+        }
       });
-      this.chain.push(block);
-      await idbPut(this._db, STORE, block);
-      await this._persistMeta();
-      return block;
     };
 
     LocalVaultNode.prototype.get = async function (key) {
       if (!this._ready) await this.open();
+      var self = this;
+      await withLock(IDB_VAULT + ':' + this.name, function () { return self._sync(); });
       var L = root.NexusLBC;
       var hexKey = keyToHex(key, L);
       var v = this.trie.get(hexKey);
@@ -213,13 +295,19 @@
 
     LocalVaultNode.prototype.commit = async function () {
       if (!this._ready) await this.open();
-      await this._persistMeta();
-      return { root: this.trie.rootHashHex, height: this.chain.length, pub: this.kp.publicKey };
+      var self = this;
+      return withLock(IDB_VAULT + ':' + this.name, async function () {
+        await self._sync();
+        self._assertWritable();
+        await self._persistMeta();
+        return { root: self.trie.rootHashHex, height: self.chain.length, pub: self.kp.publicKey };
+      });
     };
 
     LocalVaultNode.prototype.verifyChain = function () {
       var L = root.NexusLBC;
       if (!L) return { ok: false, at: 0, reason: 'NexusLBC missing' };
+      if (this.loadError) return { ok: false, at: 0, reason: 'data trie rusak: ' + this.loadError };
       var i, prev = new Array(65).join('0');
       for (i = 0; i < this.chain.length; i++) {
         var b = this.chain[i];
@@ -228,6 +316,7 @@
         if (b.hexKey !== undefined) body.hexKey = b.hexKey;
         var msg = L.canonicalJSON ? L.canonicalJSON(body) : JSON.stringify(body);
         if (!L.schnorrVerify(b.sig, msg, this.kp.publicKey)) return { ok: false, at: i, reason: 'bad sig' };
+        if (b.hash !== L.sha256Hex(msg + b.sig)) return { ok: false, at: i, reason: 'hash mismatch' };
         prev = b.hash;
       }
       return { ok: true, height: this.chain.length, root: this.trie.rootHashHex };
@@ -270,7 +359,17 @@
     }
     if (A.DeviceIdentity && A.DeviceIdentity.__nxProd) return true;
 
-    async function deriveDeviceKey() {
+    var keyInFlight = null;
+    function deriveDeviceKey() {
+      if (!keyInFlight) {
+        keyInFlight = withLock(IDB_ID, deriveDeviceKeyOnce).then(
+          function (v) { keyInFlight = null; return v; },
+          function (e) { keyInFlight = null; throw e; });
+      }
+      return keyInFlight;
+    }
+
+    async function deriveDeviceKeyOnce() {
       var subtle = root.crypto && root.crypto.subtle;
       if (!subtle) throw new Error('WebCrypto tidak tersedia');
       var seed;
@@ -582,6 +681,21 @@
     // Pharma, DeckAI tetap PARTIAL (bergantung host/model)
   };
 
+  /* v1.0.2: true bila NexusIntegrity bawaan sudah melaporkan tier yang sama */
+  function tiersInSync() {
+    try {
+      var rows = root.NexusIntegrity.report({ print: false });
+      var seen = 0;
+      var same = rows.every(function (r) {
+        var o = TIER_OVERRIDE[r.id];
+        if (!o) return true;
+        seen++;
+        return r.tier === o.tier;
+      });
+      return same && seen === Object.keys(TIER_OVERRIDE).length;
+    } catch (e) { return false; }
+  }
+
   function installTierOverride() {
     if (root.__nxTierBlocked) return false;
     var I = root.NexusIntegrity;
@@ -590,6 +704,7 @@
       return false;
     }
     if (I.verdict && I.verdict.__nxProdPatched) return true;
+    if (tiersInSync()) return true;
 
     var origVerdict = I.verdict.bind(I);
     var origReport = I.report ? I.report.bind(I) : null;
@@ -683,9 +798,9 @@
       wrapped.verdict = patchedVerdict;
       if (patchedReport) wrapped.report = patchedReport;
       try {
-        try { root.NexusIntegrity = Object.freeze(wrapped); } catch (_eFreeze) { try { Object.defineProperty(root,'NexusIntegrity',{value:Object.freeze(wrapped),writable:false,enumerable:true,configurable:true}); } catch(_e2) {} }
+        root.NexusIntegrity = Object.freeze(wrapped);
       } catch (e2) {
-        try { root.NexusIntegrity = wrapped; } catch (_eWrap) { try { Object.defineProperty(root,'NexusIntegrity',{value:wrapped,writable:false,enumerable:true,configurable:true}); } catch(_e3) {} }
+        root.NexusIntegrity = wrapped;
       }
       // Keep reference for later re-apply
       root.__nxProdIntegrityPatched = {
@@ -711,6 +826,7 @@
       // If already our proxy / patched, skip
       if (I && I.verdict && I.verdict.__nxProdPatched) return;
       if (root.__nxIntegrityLocked) return;
+      if (tiersInSync()) return;
 
       var cached = root.__nxProdIntegrityPatched;
       if (!cached || !cached.verdict) {
@@ -835,6 +951,7 @@
           out.integrity = {
             present: !!I,
             patched: !!(I && I.verdict && I.verdict.__nxProdPatched),
+            tiersInSync: tiersInSync(),
             frozen: I ? Object.isFrozen(I) : null
           };
           if (I && typeof I.verdict === 'function') {
@@ -846,10 +963,11 @@
               out.integrity.verdictErr = String(e && e.message || e);
             }
           }
-          out.ok = !!(out.device && out.device.ok && out.integrity.patched);
+          var tierOk = !!(out.integrity.patched || out.integrity.tiersInSync);
+          out.ok = !!(out.device && out.device.ok && tierOk);
           out.message = out.ok
-            ? 'Post-Fix OK: DeviceIdentity handshake + Integrity tier patch aktif'
-            : 'Post-Fix partial/gagal — cek device.ok=' + (out.device && out.device.ok) + ' integrity.patched=' + out.integrity.patched;
+            ? 'Post-Fix OK: DeviceIdentity handshake + tier Integrity ' + (out.integrity.patched ? '(patch aktif)' : '(bawaan sudah sesuai)')
+            : 'Post-Fix partial/gagal — cek device.ok=' + (out.device && out.device.ok) + ' tier=' + tierOk;
         } catch (e) {
           out.message = String(e && e.message || e);
         }
