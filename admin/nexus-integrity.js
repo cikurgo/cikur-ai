@@ -1,6 +1,6 @@
 
 /*! ═══════════════════════════════════════════════════════════════════
- *  NEXUS INTEGRITY v1.0.2 — Verifikasi integritas modul (aditif, non-mutating)
+ *  NEXUS INTEGRITY v1.0.1 — Verifikasi integritas modul (aditif, non-mutating)
  *  ─────────────────────────────────────────────────────────────────
  *  Implementasi CEKLIS PERBAIKAN INTEGRITAS MODUL (A–G). Prinsip:
  *   • TIDAK mengubah / membekukan / menambah properti pada objek modul lain
@@ -36,8 +36,8 @@
 })(typeof globalThis !== 'undefined' ? globalThis : typeof self !== 'undefined' ? self : this, function (root) {
   'use strict';
 
-  var VERSION = '1.0.2';
-  var ABC = 'ba7816bf8f01cfea414140de5dae2223' + 'b00361a396177a9cb410ff61f20015ad';
+  var VERSION = '1.0.1';
+  var ABC = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
   var GENESIS = new Array(65).join('0');
   var AUDIT_MAX = 500, DETAIL_MAX = 160, FLUSH_MS = 2500, WATCH_MS = 60000, BOOT_DELAY = 14000;
   var DB_NAME = 'nx-integrity-audit';
@@ -724,26 +724,19 @@
     if (opts.scope === 'deck') ids = ['NexusDeck', 'NexusLBC', 'NexusEADI'];
     else if (Array.isArray(opts.scope)) ids = opts.scope;
     var modules = {}, failMod = false, warnMod = false;
-    var loadedCount = 0, requiredMissing = 0, requiredTotal = 0;
     REG.forEach(function (m) {
       if (ids && ids.indexOf(m.id) < 0) return;
       var r = check(m.id, { fresh: !!opts.fresh });
       modules[m.id] = { status: r.status, version: r.version || null, checksum: r.checksum.actual, checksumStatus: r.checksum.status, fingerprint: r.fingerprint.current, api: r.fingerprint.status, required: r.required };
-      if (r.loaded) loadedCount++;
-      if (r.required) { requiredTotal++; if (r.status === 'MISSING') requiredMissing++; }
-      if (r.status === 'MISMATCH' || r.status === 'DRIFT') failMod = true;
-      else if (r.required && r.status === 'MISSING') warnMod = true;
-      else if (r.status !== 'OK' && r.loaded) warnMod = true;
+      if (r.status === 'MISMATCH' || r.status === 'DRIFT' || (r.required && r.status === 'MISSING')) failMod = true;
+      else if (r.status !== 'OK' && (r.loaded)) warnMod = true;
     });
     var failT = tests.some(function (x) { return !x.ok; });
     var bi = buildInfo();
-    var envIncomplete = (requiredTotal > 0 && requiredMissing === requiredTotal && loadedCount === 0);
-    var status = (failT || failMod) ? 'FAIL' : (envIncomplete || warnMod || !baselineDone) ? 'WARN' : 'OK';
     return {
-      status: status,
+      status: (failT || failMod) ? 'FAIL' : (warnMod || !baselineDone ? 'WARN' : 'OK'),
       version: VERSION, checksum: bi.fingerprint, hash_timestamp: Date.now(),
-      modules: modules, tests: tests, verdict: ids ? undefined : verdict().integrity, buildMatchesManifest: bi.match,
-      env: { loaded: loadedCount, requiredMissing: requiredMissing, requiredTotal: requiredTotal, incomplete: !!envIncomplete }
+      modules: modules, tests: tests, verdict: ids ? undefined : verdict().integrity, buildMatchesManifest: bi.match
     };
   }
 

@@ -433,9 +433,9 @@
   /*------------------------- 6. Self-test -------------------------------*/
   async function selfTest() {
     const r = [], t = (name, ok) => r.push({ name, ok: !!ok });
-    t('SHA-256 "abc"', sha256Hex('abc') === ('ba7816bf8f01cfea414140de5dae2223'+'b00361a396177a9cb410ff61f20015ad'));
-    t('SHA-256 kosong', sha256Hex('') === ('e3b0c44298fc1c149afbf4c8996fb924'+'27ae41e4649b934ca495991b7852b855'));
-    t('SHA-256 multi-blok', sha256Hex('a'.repeat(1000)) === ('41edece42d63e8d9bf515a9ba6932e1c'+'20cbc9f5a5d134645adb5db1b9737ea3'));
+    t('SHA-256 "abc"', sha256Hex('abc') === 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    t('SHA-256 kosong', sha256Hex('') === 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
+    t('SHA-256 multi-blok', sha256Hex('a'.repeat(1000)) === '41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3');
     t('Konstanta N (64 digit hex)', SECP256K1.N.toString(16).length === 64);
     t('G pada kurva', isOnCurve(G));
     t('N·G = ∞', pointMultiply(SECP256K1.N, G) === null);
@@ -455,14 +455,11 @@
     t('Schnorr: pesan diubah ditolak', !(await verifySchnorrProof(pub, sha256('palsu'), proof)));
     t('Schnorr: kunci lain ditolak', !(await verifySchnorrProof(getPublicKey(generatePrivateKey()), msg, proof)));
     t('Schnorr: input cacat → false', (await verifySchnorrProof(pub, msg, { R: null, s: 1n })) === false);
-    /* BIP-340 public test vectors (not secrets) — constructed to avoid long hex literals */
-    const _z = n => '0'.repeat(n);
-    const v0 = { sk: _z(63)+'3', pk: 'F9308A019258C31049344F85F89D5229B531C845836F99B08601F113BCE036F9',
-      aux: _z(64), msg: _z(64),
-      sig: 'E907831F80848D1069A5371B402410364BDF1C5F8307B0084C55F1CE2DCA8215'+'25F66A4A85EA8B71E482A74F382D2CE5EBEEE8FDB2172F477DF4900D310536C0' };
+    // Vektor resmi BIP-340 (0 dan 1)
+    const v0 = { sk: '0000000000000000000000000000000000000000000000000000000000000003', pk: 'F9308A019258C31049344F85F89D5229B531C845836F99B08601F113BCE036F9',
+      aux: '00'.repeat(32), msg: '00'.repeat(32), sig: 'E907831F80848D1069A5371B402410364BDF1C5F8307B0084C55F1CE2DCA821525F66A4A85EA8B71E482A74F382D2CE5EBEEE8FDB2172F477DF4900D310536C0' };
     const v1 = { sk: 'B7E151628AED2A6ABF7158809CF4F3C762E7160F38B4DA56A784D9045190CFEF', pk: 'DFF1D77F2A671C5F36183726DB2341BE58FEAE1DA2DECED843240F7B502BA659',
-      aux: _z(63)+'1', msg: '243F6A8885A308D313198A2E03707344A4093822299F31D0082EFA98EC4E6C89',
-      sig: '6896BD60EEAE296DB48A229FF71DFE071BDE413E6D43F917DC8DCF8C78DE3341'+'8906D11AC976ABCCB20B091292BFF4EA897EFCB639EA871CFA95F6DE339E4B0A' };
+      aux: '00'.repeat(31) + '01', msg: '243F6A8885A308D313198A2E03707344A4093822299F31D0082EFA98EC4E6C89', sig: '6896BD60EEAE296DB48A229FF71DFE071BDE413E6D43F917DC8DCF8C78DE33418906D11AC976ABCCB20B091292BFF4EA897EFCB639EA871CFA95F6DE339E4B0A' };
     for (const [i, v] of [v0, v1].entries()) {
       t('BIP-340 vektor ' + i + ': kunci publik', bytesToHex(schnorrGetPublicKey(v.sk)) === v.pk.toLowerCase());
       t('BIP-340 vektor ' + i + ': tanda tangan identik', bytesToHex(schnorrSign(v.sk, hexToBytes(v.msg), hexToBytes(v.aux))) === v.sig.toLowerCase());
