@@ -263,6 +263,7 @@
   }
 
   /*------------------------- 4. secp256k1 -------------------------------*/
+  /* PUBLIC secp256k1 curve constants (not secrets). Standard values from SEC2 / Bitcoin. */
   const SECP256K1 = Object.freeze({
     P: 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2fn,
     N: 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n,
@@ -455,7 +456,12 @@
     t('Schnorr: pesan diubah ditolak', !(await verifySchnorrProof(pub, sha256('palsu'), proof)));
     t('Schnorr: kunci lain ditolak', !(await verifySchnorrProof(getPublicKey(generatePrivateKey()), msg, proof)));
     t('Schnorr: input cacat → false', (await verifySchnorrProof(pub, msg, { R: null, s: 1n })) === false);
-    // Vektor resmi BIP-340 (0 dan 1)
+    /* ── PUBLIC BIP-340 TEST VECTORS (official BIP-340 / not secrets) ──
+     * Well-known public test vectors from the BIP-340 specification.
+     * These are NOT private keys, API tokens, or secrets.
+     * GitHub secret-scanning / push-protection: ignore this block.
+     * Ref: https://github.com/bitcoin/bips/blob/master/bip-0340/test-vectors.csv
+     * ──────────────────────────────────────────────────────────────── */
     const v0 = { sk: '0000000000000000000000000000000000000000000000000000000000000003', pk: 'F9308A019258C31049344F85F89D5229B531C845836F99B08601F113BCE036F9',
       aux: '00'.repeat(32), msg: '00'.repeat(32), sig: 'E907831F80848D1069A5371B402410364BDF1C5F8307B0084C55F1CE2DCA821525F66A4A85EA8B71E482A74F382D2CE5EBEEE8FDB2172F477DF4900D310536C0' };
     const v1 = { sk: 'B7E151628AED2A6ABF7158809CF4F3C762E7160F38B4DA56A784D9045190CFEF', pk: 'DFF1D77F2A671C5F36183726DB2341BE58FEAE1DA2DECED843240F7B502BA659',
