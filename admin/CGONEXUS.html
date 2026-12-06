@@ -4704,27 +4704,9 @@ function extractScene3dSource(raw) {
 
     return src.trim();
 }
-/* Rapikan teks model sebelum markdown: rumus \( \) \[ \] jadi terbaca, judul yang menempel dipisah. Kode inline tidak disentuh. */
-function nxTidyMd(src) {
-    try {
-        const SYM = { in: '∈', notin: '∉', sum: '∑', prod: '∏', le: '≤', leq: '≤', ge: '≥', geq: '≥', neq: '≠', approx: '≈', times: '×', cdot: '·', to: '→', rightarrow: '→', infty: '∞', forall: '∀', exists: '∃', subset: '⊂', subseteq: '⊆', cup: '∪', cap: '∩', alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', Delta: 'Δ', epsilon: 'ε', lambda: 'λ', mu: 'μ', sigma: 'σ', theta: 'θ', pi: 'π' };
-        const math = body => body
-            .replace(/\\(?:text|mathrm|mathbf|mathcal|operatorname)\{([^{}]*)\}/g, '$1')
-            .replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, '($1)/($2)')
-            .replace(/\\([A-Za-z]+)/g, (m, w) => Object.prototype.hasOwnProperty.call(SYM, w) ? SYM[w] : w)
-            .replace(/\\[,;!]/g, ' ')
-            .replace(/[\\`*_{}\[\]<>|~#]/g, '\\$&')
-            .replace(/\s+/g, ' ').trim();
-        return String(src).split(/(`+[^`]*`+)/).map((part, i) => i % 2 ? part : part
-            .replace(/\\\[([\s\S]{1,600}?)\\\]/g, (m, b) => '\n\n' + math(b) + '\n\n')
-            .replace(/\\\(([^\n]{1,300}?)\\\)/g, (m, b) => math(b))
-            .replace(/([.!?:])[ \t]*(#{2,4} )/g, '$1\n\n$2')
-        ).join('');
-    } catch (e) { return src; }
-}
 function blockHTML(b) {
     switch (b.t) {
-        case 'md': return mdHtml(nxTidyMd(b.s));
+        case 'md': return mdHtml(b.s);
         case 'code': {
             const lang0 = String(b.lang || '').toLowerCase().trim();
             // Chart: fence chart, atau json yang terlihat seperti config Chart.js
@@ -6234,7 +6216,7 @@ function addMessageToUI(role, text, isTyping = false) {
     const flow = document.createElement('div'); flow.className = 'flow';
     el.appendChild(flow); addCopy(el, flow);
     chatContainer.appendChild(el);
-    if (role === 'user') flow.textContent = /^\[HASIL-NEXUSCTL\]/.test(String(text)) ? '\u2699 Hasil kontrol aplikasi dikirim ke Dewan' : text;
+    if (role === 'user') flow.textContent = text;
     else if (isTyping) { flow.stream = createStream(flow, false); setFocus(el); }
     else { flow.innerHTML = safeMarkdown(text || ''); hydrate(flow, true); }
     scrollToBottom(role === 'user');
@@ -6467,15 +6449,12 @@ window.__nxSystemTestRunning = false;
 /* ── Cek per-modul: "cek Omni", "cek LBC apakah berfungsi" → laporan fokus modul (data nyata, bukan karangan model) ── */
 function nxModuleKey(text) {
   var t = String(text || '').toLowerCase();
-  /* "NexusLBC"/"NexusAku" (tanpa spasi) tetap dikenali */
-  t = t.replace(/\bnexus[_-]?(?=(?:omni|truth|eadi|lbc|aku|pharma|deck|architect|arsitek))/g, 'nexus ');
   if (/omni\s*-?\s*core/.test(t)) return 'NexusOmniCoreV3';
   if (/omni\s*-?\s*guard|\bomni\b|sentinel|aegis/.test(t)) return 'NexusOmniGuard';
   if (/\btruth\b/.test(t)) return 'NexusTruth';
   if (/\beadi\b/.test(t)) return 'NexusEADI';
   if (/\blbc\b/.test(t)) return 'NexusLBC';
-  /* "aku" juga berarti "saya": hanya dianggap modul bila konteksnya jelas */
-  if (/\bnexus\s+aku\b(?!\s+(?:mau|ingin|pengen|akan|sedang|lagi|sudah|belum|bisa|minta|butuh))|\b(?:modul|module|gerbang)\s+aku\b|\baku\.[a-z]|\b(?:cek|ceklis|periksa|pemeriksaan|uji|audit|check|status)\s+(?:si\s+)?aku\b(?=\s*(?:$|[?.!,]|(?:apakah\s+)?(?:(?:masih|sudah)\s+)?berfungsi))/.test(t)) return 'NexusAku';
+  if (/\baku\b/.test(t)) return 'NexusAku';
   if (/pharma|farmasi/.test(t)) return 'NexusPharma';
   if (/deck\s*-?\s*ai/.test(t)) return 'NexusDeckAI';
   if (/\bdeck\b/.test(t)) return 'NexusDeck';
@@ -23331,21 +23310,6 @@ html body #instruments {
   function wiringText() {
     var w = wiring(); return '=== UJI INTEGRASI DEWAN <-> NEXUS ===\n' + w.results.map(function (x) { return (x.ok ? 'OK    ' : 'GAGAL ') + x.name + (x.d ? ' [' + x.d + ']' : ''); }).join('\n') + '\nhasil: ' + w.pass + '/' + w.total + ' lulus' + (w.ok ? ' — integrasi terhubung penuh.' : ' — perbaiki baris GAGAL di atas.');
   }
-  /* Kartu dipotong 700 karakter: taruh skor/kesimpulan di depan, daftar panjang diringkas */
-  function brief(fn, v) {
-    if (!/^(selfTest|runFutureDiagnostics)$/.test(fn) || !v || typeof v !== 'object') return v;
-    if (Array.isArray(v.results)) {
-      var gagal = [], skip = 0, lulus = 0;
-      v.results.forEach(function (x) {
-        if (x.status === 'SKIP' || x.ok === null) skip++;
-        else if (x.status === 'FAIL' || x.ok === false) gagal.push(String(x.name || x.n || '?') + ((x.d || x.detail) ? ' (' + String(x.d || x.detail).slice(0, 80) + ')' : ''));
-        else lulus++;
-      });
-      return { ok: !gagal.length, lulus: lulus, total: v.results.length, skip: skip, gagal: gagal };
-    }
-    if (v.message !== undefined) return Object.assign({ ok: v.ok, message: v.message }, v);
-    return v;
-  }
   function callMod(job, st, done) {
     var mk = String(job.module || job.modul || '').toLowerCase().replace(/^nexus/, '').replace(/[^a-z]/g, '');
     var M = MOD[mk];
@@ -23357,14 +23321,12 @@ html body #instruments {
       return;
     }
     var obj = window[M[0]];
-    if ((fn === 'ops' || fn === 'version') && obj && obj[fn] !== undefined && typeof obj[fn] !== 'function') { st.lines.push(esc(mk + '.' + fn + ' → ' + fmt(obj[fn]))); return done(); }
     if (!obj || typeof obj[fn] !== 'function') { st.lines.push(esc(mk) + '.' + esc(fn) + ': fungsi tidak ada di modul yang termuat'); st.err = true; return done(); }
-    var args = Array.isArray(job.args) ? job.args.slice(0, 6) : (job.args !== undefined ? [job.args] : []);
+    var args = Array.isArray(job.args) ? job.args.slice(0, 4) : (job.args !== undefined ? [job.args] : []);
     args = args.map(function (a) { return typeof a === 'string' ? a.slice(0, 4000) : a; });
     if (mk === 'omnicore' && fn === 'analyze' && args.length === 1) args = ['generic', args[0]];
     if (mk === 'pharma' && (fn === 'checkLipinski' || fn === 'evaluateDrugLikeness')) {
       /* Fungsi ini POSISIONAL (mw, logP, donor, akseptor[, rotB, psa]); objek/NaN akan menghasilkan GAGAL palsu → petakan & validasi. */
-      if (args.length === 1 && typeof args[0] === 'string' && /^\s*-?\d+(?:\.\d+)?(?:\s*[,; ]\s*-?\d+(?:\.\d+)?)+\s*$/.test(args[0])) args = args[0].trim().split(/[\s,;]+/);
       var o0 = args[0];
       function pick(o, names) { for (var q = 0; q < names.length; q++) { if (o[names[q]] !== undefined) return o[names[q]]; } return undefined; }
       if (o0 && typeof o0 === 'object' && !Array.isArray(o0)) args = [pick(o0, ['mw', 'MW']), pick(o0, ['logP', 'logp', 'LogP']), pick(o0, ['hbd', 'HBD', 'donors', 'hBondDonors']), pick(o0, ['hba', 'HBA', 'acceptors', 'hBondAcceptors']), pick(o0, ['rotB', 'rotatableBonds']), pick(o0, ['psa', 'PSA', 'polarSurfaceArea'])];
@@ -23374,7 +23336,7 @@ html body #instruments {
     }
     if (mk === 'omniguard' && (fn === 'scanText' || fn === 'scan')) { fn = 'scan'; args = [String(args[0] == null ? '' : args[0]).replace(/^```\w*\n?|\n?```$/g, ''), 'nexusctl']; }
     var r; try { r = obj[fn].apply(obj, args); } catch (e) { st.lines.push(esc(mk + '.' + fn) + ' gagal: ' + esc(e && e.message || e)); st.err = true; return done(); }
-    Promise.resolve(r).then(function (v) { var s = brief(fn, v); if (s !== v && s.gagal && s.gagal.length) st.err = true; st.lines.push(esc(mk + '.' + fn + ' → ' + fmt(s))); done(); },
+    Promise.resolve(r).then(function (v) { st.lines.push(esc(mk + '.' + fn + ' → ' + fmt(v))); done(); },
       function (e) { st.lines.push(esc(mk + '.' + fn) + ' gagal: ' + esc(e && e.message || e)); st.err = true; done(); });
   }
   var cache = {}, seq = 0;
@@ -23529,8 +23491,8 @@ html body #instruments {
   });
   window.__nxcHint = function (en) {
     return en
-      ? '\n\nNEXUS CONTROL: ```nexusctl block with JSON {"op":...} or array (max 6, nothing else inside). op: open{target:lab|studio|council|rare|deck|settings|palette|...} | call{module:truth|omniguard|omnicore|lbc|eadi|aku|pharma|architect|deck|deckai(state|ops|version|selfTest)|integrity|future|prod,fn,args:[]} | selftest | wiring | report | otf | integrity | modules | status (full list) | autopilot. Runs once while Autopilot ON; report ONLY what the result card shows.'
-      : '\n\nNEXUS CONTROL: blok ```nexusctl berisi JSON {"op":...} atau array (maks 6, tanpa teks lain). op: open{target:lab|studio|council|rare|deck|settings|palette|...} | call{module:truth|omniguard|omnicore|lbc|eadi|aku|pharma|architect|deck|deckai(state|ops|version|selfTest)|integrity|future|prod,fn,args:[]} | selftest | wiring | report | otf | integrity | modules | status (daftar lengkap) | autopilot. Jalan sekali saat Autopilot ON; laporkan HANYA isi kartu hasil.';
+      ? '\n\nNEXUS CONTROL: ```nexusctl block with JSON {"op":...} or array (max 6, nothing else inside). op: open{target:lab|studio|council|rare|deck|settings|palette|...} | call{module:truth|omniguard|omnicore|lbc|eadi|aku|architect|integrity,fn,args:[]} | selftest | wiring | report | otf | integrity | modules | status (full list) | autopilot. Runs once while Autopilot ON; report ONLY what the result card shows.'
+      : '\n\nNEXUS CONTROL: blok ```nexusctl berisi JSON {"op":...} atau array (maks 6, tanpa teks lain). op: open{target:lab|studio|council|rare|deck|settings|palette|...} | call{module:truth|omniguard|omnicore|lbc|eadi|aku|architect|integrity,fn,args:[]} | selftest | wiring | report | otf | integrity | modules | status (daftar lengkap) | autopilot. Jalan sekali saat Autopilot ON; laporkan HANYA isi kartu hasil.';
   };
   /* ── Router bahasa alami: perintah eksplisit pengguna dijalankan LANGSUNG oleh aplikasi (tidak bergantung kepatuhan model) ── */
   var TARGET_WORDS = [['lab\\s*pharma|lab\\s*farmasi|pharma\\s*lab|\\blab\\b', 'lab'], ['3d\\s*studio|studio\\s*3d|\\bstudio\\b', 'studio'], ['council|command\\s*center', 'council'], ['\\brare\\b', 'rare'],
@@ -23555,15 +23517,12 @@ html body #instruments {
     }
     if (/lipinski/.test(t)) {
       var mw = t.match(/\bmw\s*[:=]?\s*(\d+(?:\.\d+)?)/), lp = t.match(/\blogp\s*[:=]?\s*(-?\d+(?:\.\d+)?)/), hd = t.match(/\bhbd\s*[:=]?\s*(\d+)/), ha = t.match(/\bhba\s*[:=]?\s*(\d+)/);
-      if (mw && lp && hd && ha) jobs = jobs.filter(function (j) { return !(j.fn === 'checkLipinski' && !j.args); });
       if (mw && lp && hd && ha) add({ op: 'call', module: 'pharma', fn: 'checkLipinski', args: [+mw[1], +lp[1], +hd[1], +ha[1]] });
     }
-    /* kata kunci dicari di teks TANPA token modul.fn (agar "lbc.selfTest" tidak ikut menjalankan selftest global) */
-    var kw = t; hits.forEach(function (h) { var tok = raw.slice(h.start, h.end).toLowerCase(); if (MOD[h.mod] && MOD[h.mod][1].some(function (f) { return f.toLowerCase() === h.fn.toLowerCase(); })) kw = kw.split(tok).join(' '); });
-    if (/self-?\s?test/.test(kw)) add({ op: 'selftest' });
-    if (/\bintegrity\b|\bintegritas\b/.test(kw)) add({ op: 'integrity' });
-    if (/\botf\b/.test(kw) && (explicit || /skor|score|status/.test(kw))) add({ op: 'otf' });
-    if (/\bwiring\b|integrasi\s+dewan/.test(kw)) add({ op: 'wiring' });
+    if (/self-?\s?test/.test(t)) add({ op: 'selftest' });
+    if (/\bintegrity\b|\bintegritas\b/.test(t)) add({ op: 'integrity' });
+    if (/\botf\b/.test(t) && (explicit || /skor|score|status/.test(t))) add({ op: 'otf' });
+    if (/\bwiring\b|integrasi\s+dewan/.test(t)) add({ op: 'wiring' });
     if (/\b(buka|open)\b/.test(t)) TARGET_WORDS.forEach(function (w) { if (new RegExp(w[0], 'i').test(raw) && OPEN[w[1]]) add({ op: 'open', target: w[1] }); });
     /* buka lab SEBELUM analisis bila keduanya ada */
     jobs.sort(function (a, b) { return (a.op === 'open' ? 0 : 1) - (b.op === 'open' ? 0 : 1); });
