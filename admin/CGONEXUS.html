@@ -4704,9 +4704,27 @@ function extractScene3dSource(raw) {
 
     return src.trim();
 }
+/* Rapikan teks model sebelum markdown: rumus \( \) \[ \] jadi terbaca, judul yang menempel dipisah. Kode inline tidak disentuh. */
+function nxTidyMd(src) {
+    try {
+        const SYM = { in: '∈', notin: '∉', sum: '∑', prod: '∏', le: '≤', leq: '≤', ge: '≥', geq: '≥', neq: '≠', approx: '≈', times: '×', cdot: '·', to: '→', rightarrow: '→', infty: '∞', forall: '∀', exists: '∃', subset: '⊂', subseteq: '⊆', cup: '∪', cap: '∩', alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', Delta: 'Δ', epsilon: 'ε', lambda: 'λ', mu: 'μ', sigma: 'σ', theta: 'θ', pi: 'π' };
+        const math = body => body
+            .replace(/\\(?:text|mathrm|mathbf|mathcal|operatorname)\{([^{}]*)\}/g, '$1')
+            .replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, '($1)/($2)')
+            .replace(/\\([A-Za-z]+)/g, (m, w) => Object.prototype.hasOwnProperty.call(SYM, w) ? SYM[w] : w)
+            .replace(/\\[,;!]/g, ' ')
+            .replace(/[\\`*_{}\[\]<>|~#]/g, '\\$&')
+            .replace(/\s+/g, ' ').trim();
+        return String(src).split(/(`+[^`]*`+)/).map((part, i) => i % 2 ? part : part
+            .replace(/\\\[([\s\S]{1,600}?)\\\]/g, (m, b) => '\n\n' + math(b) + '\n\n')
+            .replace(/\\\(([^\n]{1,300}?)\\\)/g, (m, b) => math(b))
+            .replace(/([.!?:])[ \t]*(#{2,4} )/g, '$1\n\n$2')
+        ).join('');
+    } catch (e) { return src; }
+}
 function blockHTML(b) {
     switch (b.t) {
-        case 'md': return mdHtml(b.s);
+        case 'md': return mdHtml(nxTidyMd(b.s));
         case 'code': {
             const lang0 = String(b.lang || '').toLowerCase().trim();
             // Chart: fence chart, atau json yang terlihat seperti config Chart.js
@@ -6216,7 +6234,7 @@ function addMessageToUI(role, text, isTyping = false) {
     const flow = document.createElement('div'); flow.className = 'flow';
     el.appendChild(flow); addCopy(el, flow);
     chatContainer.appendChild(el);
-    if (role === 'user') flow.textContent = text;
+    if (role === 'user') flow.textContent = /^\[HASIL-NEXUSCTL\]/.test(String(text)) ? '\u2699 Hasil kontrol aplikasi dikirim ke Dewan' : text;
     else if (isTyping) { flow.stream = createStream(flow, false); setFocus(el); }
     else { flow.innerHTML = safeMarkdown(text || ''); hydrate(flow, true); }
     scrollToBottom(role === 'user');
@@ -23511,8 +23529,8 @@ html body #instruments {
   });
   window.__nxcHint = function (en) {
     return en
-      ? '\n\nNEXUS CONTROL: ```nexusctl block with JSON {"op":...} or array (max 6, nothing else inside). op: open{target:lab|studio|council|rare|deck|settings|palette|...} | call{module:truth|omniguard|omnicore|lbc|eadi|aku|architect|integrity,fn,args:[]} | selftest | wiring | report | otf | integrity | modules | status (full list) | autopilot. Runs once while Autopilot ON; report ONLY what the result card shows.'
-      : '\n\nNEXUS CONTROL: blok ```nexusctl berisi JSON {"op":...} atau array (maks 6, tanpa teks lain). op: open{target:lab|studio|council|rare|deck|settings|palette|...} | call{module:truth|omniguard|omnicore|lbc|eadi|aku|architect|integrity,fn,args:[]} | selftest | wiring | report | otf | integrity | modules | status (daftar lengkap) | autopilot. Jalan sekali saat Autopilot ON; laporkan HANYA isi kartu hasil.';
+      ? '\n\nNEXUS CONTROL: ```nexusctl block with JSON {"op":...} or array (max 6, nothing else inside). op: open{target:lab|studio|council|rare|deck|settings|palette|...} | call{module:truth|omniguard|omnicore|lbc|eadi|aku|pharma|architect|deck|deckai(state|ops|version|selfTest)|integrity|future|prod,fn,args:[]} | selftest | wiring | report | otf | integrity | modules | status (full list) | autopilot. Runs once while Autopilot ON; report ONLY what the result card shows.'
+      : '\n\nNEXUS CONTROL: blok ```nexusctl berisi JSON {"op":...} atau array (maks 6, tanpa teks lain). op: open{target:lab|studio|council|rare|deck|settings|palette|...} | call{module:truth|omniguard|omnicore|lbc|eadi|aku|pharma|architect|deck|deckai(state|ops|version|selfTest)|integrity|future|prod,fn,args:[]} | selftest | wiring | report | otf | integrity | modules | status (daftar lengkap) | autopilot. Jalan sekali saat Autopilot ON; laporkan HANYA isi kartu hasil.';
   };
   /* ── Router bahasa alami: perintah eksplisit pengguna dijalankan LANGSUNG oleh aplikasi (tidak bergantung kepatuhan model) ── */
   var TARGET_WORDS = [['lab\\s*pharma|lab\\s*farmasi|pharma\\s*lab|\\blab\\b', 'lab'], ['3d\\s*studio|studio\\s*3d|\\bstudio\\b', 'studio'], ['council|command\\s*center', 'council'], ['\\brare\\b', 'rare'],
