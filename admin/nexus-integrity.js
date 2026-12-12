@@ -1,6 +1,6 @@
 
 /*! ═══════════════════════════════════════════════════════════════════
- *  NEXUS INTEGRITY v1.0.1 — Verifikasi integritas modul (aditif, non-mutating)
+ *  NEXUS INTEGRITY v1.0.2 — Verifikasi integritas modul (aditif, non-mutating)
  *  ─────────────────────────────────────────────────────────────────
  *  Implementasi CEKLIS PERBAIKAN INTEGRITAS MODUL (A–G). Prinsip:
  *   • TIDAK mengubah / membekukan / menambah properti pada objek modul lain
@@ -36,7 +36,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : typeof self !== 'undefined' ? self : this, function (root) {
   'use strict';
 
-  var VERSION = '1.0.1';
+  var VERSION = '1.0.2';
   var ABC = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
   var GENESIS = new Array(65).join('0');
   var AUDIT_MAX = 500, DETAIL_MAX = 160, FLUSH_MS = 2500, WATCH_MS = 60000, BOOT_DELAY = 14000;
@@ -138,6 +138,7 @@
     { id: 'NexusPharma',     g: 'NexusPharma',     script: 'nxp-engine',              req: false, test: 'pharma', tier: 'PARTIAL',  note: 'mesin farmasi; integrasi data/prod bergantung host' },
     { id: 'NexusDeck',       g: 'NexusDeck',       script: 'nxd-js',                  req: false, children: ['NexusLBC', 'NexusEADI'], tier: 'LIVE',    note: 'orkestrasi LBC+EADI penuh di klien (keduanya LIVE setelah LocalVault)' },
     { id: 'NexusDeckAI',     g: 'NexusDeckAI',     script: 'nxd2-js',                 req: false,               tier: 'PARTIAL',   note: 'lapisan AI deck; bergantung model/host' },
+    { id: 'NexusSovereignShield', g: 'NexusSovereignShield', script: 'nx-sovereign-shield', sibling: 'SovereignShield.js', req: false, test: 'shield', tier: 'LIVE', note: 'batas zero-trust Worker terisolasi (envelope ketat, byte-exact 64 KiB, allowlist, circuit breaker); dipakai lewat API NexusSovereignShield.guard/execute' },
     { id: 'NexusArchitect',  g: 'NexusArchitect',  script: 'nx-architect-patch-374',  req: false,               tier: 'PARTIAL',  note: 'patch arsitektur runtime aktif; bukan layanan mandiri tetapi memengaruhi produksi' }
   ];
   var BY = {};
@@ -586,6 +587,7 @@
     lbc:    function () { return Promise.resolve(root.NexusLBC.selfTest()).then(function (r) { return { ok: !!r.ok, detail: r.results.filter(function (x) { return x.ok; }).length + '/' + r.results.length }; }); },
     eadi:   function () { var r = root.NexusEADI.selfTest(); return Promise.resolve({ ok: !!r.ok, detail: r.results.filter(function (x) { return x.ok; }).length + '/' + r.results.length }); },
     aku:    function () { return Promise.resolve(root.NexusAku.selfTest()).then(function (r) { return { ok: r.pass === r.total, detail: r.score }; }); },
+    shield: function () { var S = root.NexusSovereignShield; return Promise.resolve(S.selfTest()).then(function (r) { if (r && r.ok === null) return { ok: null, detail: 'SKIP ' + (r.reason || '') }; return { ok: !!(r && r.ok), detail: (r.passed || 0) + '/' + (r.total || 0) }; }); },
     pharma: function () { var r = root.NexusPharma.selfTest(false); var n = (r.passed != null ? r.passed : r.pass); /* FIX: selfTest Pharma mengembalikan {ok, passed, total} — bukan 'pass' */ return Promise.resolve({ ok: r.ok === true && n === r.total, detail: n + '/' + r.total }); }
   };
   function runModuleTests(ids) {

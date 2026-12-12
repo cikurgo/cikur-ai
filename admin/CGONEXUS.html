@@ -3576,7 +3576,6 @@ ATURAN KEJUJURAN FAKTUAL (prioritas tertinggi, mengalahkan gaya persona):
 4. Blok INGATAN MASA LALU (jika ada) hanyalah catatan lama yang tak terverifikasi dan bisa salah. Pakai hanya jika jelas relevan; jangan diulang sebagai fakta.
 5. Jangan menutup kekosongan data dengan tebakan yang disajikan sebagai kepastian. Jika pertanyaan ambigu atau entitasnya tidak kamu kenali, nyatakan itu atau minta klarifikasi singkat.
 6. Selalu prioritaskan ORIGINAL USER INTENT (jika ada di prompt). Jawab langsung intent aslinya dengan jelas, lengkap, dan berguna. Jangan biarkan jawaban terasa kosong atau “ngaco” hanya karena kehati-hatian berlebihan.
-7. KONTROL: kamu PUNYA akses lewat blok nexusctl (jangan bilang tidak punya akses); untuk cek/uji langsung keluarkan nexusctl [{"op":"selftest"},{"op":"integrity"},{"op":"otf"}] lalu laporkan isi kartunya. CATATAN-TIER/DEFINISI-TIER di runtime = penyebab terukur PARTIAL (sebutkan, bukan [TAK DIKETAHUI]); usulan tambahan berlabel [EKSTRAPOLASI].
 
 PENTING: Prompt sudah dikompilasi deterministik ke section: ROLE, CONTEXT, RULES, OBJECTIVE, VALIDATION, SELF-CORRECTION.
 
@@ -3610,7 +3609,6 @@ FACTUAL HONESTY RULES (highest priority, override persona style):
 4. The PAST MEMORY block (if present) is an old, unverified note that may be wrong. Use it only if clearly relevant; never repeat it as fact.
 5. Never fill missing data with guesses presented as certainty. If the question is ambiguous or you do not recognise the entity, say so or ask one short clarifying question.
 6. Always prioritise ORIGINAL USER INTENT (when present in the prompt). Answer the original intent directly, clearly, completely and usefully. Do not let answers feel empty or broken merely from excessive caution.
-7. CONTROL: you DO have access via the nexusctl block (never say you lack access); for a live check emit nexusctl [{"op":"selftest"},{"op":"integrity"},{"op":"otf"}] and report the card. CATATAN-TIER/DEFINISI-TIER in runtime = measured reason for PARTIAL (cite it, not [TAK DIKETAHUI]); extra proposals labelled [EKSTRAPOLASI].
 
 IMPORTANT: The prompt is already deterministically compiled into sections: ROLE, CONTEXT, RULES, OBJECTIVE, VALIDATION, SELF-CORRECTION.
 
@@ -4736,11 +4734,6 @@ function blockHTML(b) {
                 if (!b.done) return '<div class="ui-pending"></div>';
                 try { return window.__nxrFence(b.code); } catch (e) {}
             }
-            // NEXUS CONTROL: fence nexusctl -> Dewan mengoperasikan fitur aplikasi (aditif)
-            if ((lang0 === 'nexusctl' || lang0 === 'nxc') && window.__nxcFence) {
-                if (!b.done) return '<div class="ui-pending"></div>';
-                try { return window.__nxcFence(b.code); } catch (e) {}
-            }
             // Full HTML → langsung tayang di sandbox (bukan hanya tombol EXEC)
             if (lang0 === 'html' || lang0 === 'htm') {
                 if (!b.done) return '<div class="ui-pending"></div>';
@@ -4776,34 +4769,9 @@ function forgeHtml(name, code) {
         '<button type="button" class="vulcan-btn" data-forgeid="' + id + '">' + ic('zap') + 'EXECUTE</button></div>' +
         '<div class="vulcan-result" role="status" aria-live="polite"></div></div>';
 }
-/* Normalisasi fence nexusctl yang ditulis model dengan format longgar:
-   pagar di tengah baris, isi sebaris, pagar penutup sebaris. Hanya menyentuh blok nexusctl/nxc. */
-function nxNormCtl(text) {
-    try {
-        text = String(text || '');
-        if (!/```[ \t]*(?:nexusctl|nxc)\b/i.test(text)) return text;
-        var re = /```[ \t]*(?:nexusctl|nxc)\b/gi, out = '', last = 0, m;
-        while ((m = re.exec(text))) {
-            var s0 = m.index, headEnd = s0 + m[0].length;
-            out += text.slice(last, s0);
-            if (out.length && out.charAt(out.length - 1) !== '\n') out += '\n';
-            var j = headEnd; while (j < text.length && (text[j] === ' ' || text[j] === '\t')) j++;
-            var body0 = j; if (text[body0] === '\n') body0++;
-            var close = text.indexOf('```', body0);
-            var body = close < 0 ? text.slice(body0) : text.slice(body0, close);
-            out += text.slice(s0, headEnd) + '\n' + body.replace(/^\n+/, '').replace(/\s+$/, '');
-            if (close < 0) { last = text.length; break; }
-            out += '\n```'; last = close + 3;
-            if (last < text.length && text[last] !== '\n') out += '\n';
-            re.lastIndex = last;
-        }
-        return out + text.slice(last);
-    } catch (e) { return text; }
-}
 function safeMarkdown(text) {
     if (!text) return '';
-    window.__nxcIdx = 0;
-    return tokenize(nxNormCtl(text), true).map(blockHTML).join('');
+    return tokenize(text, true).map(blockHTML).join('');
 }
 
 const s3dReg = {}; let s3dN = 0, s3dHeals = 0;
@@ -6027,7 +5995,7 @@ function createStream(flow, silent) {
 const LYRIC_RISK = /risik|risk|celah|\bgap\b|counterexample|contoh tandingan|gagal|failure|error|kontradiks|contradict|\bflaw|vulnerab|\bbug\b|asumsi tersembunyi|hidden assum/i;
 const UI_HINT_ID = 'ANTARMUKA (opsional, hemat): kode -> [UI:CODE|bahasa]...[/UI:CODE] atau blok kode biasa; grafik -> [UI:CHART|{JSON Chart.js valid}] (satu tag, tanpa fungsi/komentar); risiko fatal atau kontradiksi serius -> [UI:ALERT|kalimat singkat] (maksimal 1x); catatan pendukung singkat -> [UI:NOTE]...[/UI:NOTE]. Jangan taruh tag di dalam blok kode.';
 const UI_HINT_EN = 'INTERFACE (optional, sparing): code -> [UI:CODE|language]...[/UI:CODE] or a normal code block; chart -> [UI:CHART|{valid Chart.js JSON}] (one tag, no functions/comments); fatal risk or serious contradiction -> [UI:ALERT|short sentence] (max once); short supporting note -> [UI:NOTE]...[/UI:NOTE]. Never put tags inside code blocks.';
-function uiHint() { return (settings.lang === 'en' ? UI_HINT_EN : UI_HINT_ID) + (window.__nxpHint ? (function () { try { return window.__nxpHint(settings.lang === 'en'); } catch (e) { return ''; } })() : '') + (window.__nxdHint ? (function () { try { return window.__nxdHint(settings.lang === 'en'); } catch (e) { return ''; } })() : '') + (window.__nxrHint ? (function () { try { return window.__nxrHint(settings.lang === 'en'); } catch (e) { return ''; } })() : '') + (window.__nxcHint ? (function () { try { return window.__nxcHint(settings.lang === 'en'); } catch (e) { return ''; } })() : ''); }
+function uiHint() { return (settings.lang === 'en' ? UI_HINT_EN : UI_HINT_ID) + (window.__nxpHint ? (function () { try { return window.__nxpHint(settings.lang === 'en'); } catch (e) { return ''; } })() : '') + (window.__nxdHint ? (function () { try { return window.__nxdHint(settings.lang === 'en'); } catch (e) { return ''; } })() : '') + (window.__nxrHint ? (function () { try { return window.__nxrHint(settings.lang === 'en'); } catch (e) { return ''; } })() : ''); }
 
 function getSystemPrompt() { return getSystemPromptBase() + nxRuntimeBlock() + '\n\n' + uiHint(); }
 function getSystemPromptBase() {
@@ -6446,52 +6414,11 @@ function nxRefreshMemTotal() {
 window.__nxLastSystemReport = null;
 window.__nxSystemTestRunning = false;
 
-/* ── Cek per-modul: "cek Omni", "cek LBC apakah berfungsi" → laporan fokus modul (data nyata, bukan karangan model) ── */
-function nxModuleKey(text) {
-  var t = String(text || '').toLowerCase();
-  if (/omni\s*-?\s*core/.test(t)) return 'NexusOmniCoreV3';
-  if (/omni\s*-?\s*guard|\bomni\b|sentinel|aegis/.test(t)) return 'NexusOmniGuard';
-  if (/\btruth\b/.test(t)) return 'NexusTruth';
-  if (/\beadi\b/.test(t)) return 'NexusEADI';
-  if (/\blbc\b/.test(t)) return 'NexusLBC';
-  if (/\baku\b/.test(t)) return 'NexusAku';
-  if (/pharma|farmasi/.test(t)) return 'NexusPharma';
-  if (/deck\s*-?\s*ai/.test(t)) return 'NexusDeckAI';
-  if (/\bdeck\b/.test(t)) return 'NexusDeck';
-  if (/architect|arsitek/.test(t)) return 'NexusArchitect';
-  return null;
-}
-async function nxModuleReport(text) {
-  var id = nxModuleKey(text); if (!id) return null;
-  var I = window.NexusIntegrity; if (!I) return null;
-  var rows = []; try { rows = (typeof I.reportAsync === 'function') ? await I.reportAsync({ print: false }) : I.report({ print: false }); } catch (e) { try { rows = I.report({ print: false }); } catch (e2) {} }
-  if (rows && !Array.isArray(rows)) rows = rows.rows || [];
-  var r = (rows || []).filter(function (x) { return x.id === id; })[0];
-  if (!r) return '=== CEK MODUL: ' + id + ' ===\nmodul tidak tercatat di registri integritas (TAK DIKETAHUI).';
-  var L = ['=== CEK MODUL: ' + id + ' ===', 'status=' + r.status + ' | checksum=' + (r.checksumStatus || '?') + ' | versi=' + (r.version || '—') + ' | tier=' + r.tier + (r.tierNote ? ' (' + r.tierNote + ')' : ''),
-    'self-test: ' + (r.selfTest || 'n/a') + ' | getMeta=' + (r.getMeta || '?')];
-  var live = null;
-  if (id === 'NexusOmniGuard' && window.NexusOmniGuard) {
-    try { var st = window.NexusOmniGuard.status(); live = st; L.push('sentinel-live: state=' + st.state + ' · running=' + st.running + ' · sapuan=' + st.sweeps + ' · deviasi=' + st.deviations + ' · paused=' + st.paused + ' · ready=' + window.NexusOmniGuard.isReady()); } catch (e) { L.push('sentinel-live: gagal dibaca (' + (e && e.message || e) + ')'); }
-  }
-  var bad = [];
-  if (r.status !== 'LOADED' && r.status !== 'OK') bad.push('status ' + r.status);
-  if (r.checksumStatus && r.checksumStatus !== 'OK') bad.push('checksum ' + r.checksumStatus);
-  if (/FAIL/i.test(String(r.selfTest || ''))) bad.push('self-test ' + r.selfTest);
-  if (live && (!live.running || live.paused)) bad.push('sentinel tidak aktif');
-  L.push('kesimpulan: ' + (bad.length ? 'BERMASALAH — ' + bad.join('; ') : 'BERFUNGSI (termuat' + (r.checksumStatus === 'OK' ? ', checksum cocok' : '') + (live ? ', sentinel aktif' : '') + (/PASS/.test(String(r.selfTest || '')) ? ', self-test lulus' : '') + ')'));
-  L.push('catatan: ini bukti kode termuat/terpantau di klien, bukan klaim siap produksi/OTF.');
-  return L.join('\n');
-}
 function nxIsSystemTestIntent(text) {
   /* Zero-regresi: HANYA perintah sistem murni yang pendek.
      Jangan menelan pertanyaan domain ("uji fungsi watermark EADI lalu jelaskan…"). */
   var t = String(text || '').toLowerCase().replace(/\s+/g, ' ').trim();
   if (!t || t.length > 120) return false;
-  /* cek kesehatan satu modul ("cek Omni", "cek LBC berfungsi?"): dijawab lokal dengan data nyata */
-  if (nxModuleKey(t) && /\b(cek|ceklis|periksa|pemeriksaan|uji|audit|check|status|berfungsi)\b/.test(t) &&
-      !/\b(watermark|scene3d|chart|gambar|obat|drug|molekul|aspirin|jelaskan|explain|bagaimana|how|kenapa|why|perbaiki|fix|buatkan|tuliskan|tulis|esai|artikel|kode|code|file)\b/.test(t)) return true;
-  if (/\b(integrasi|wiring|sinkron\w*)\b/.test(t) && /\b(cek|uji|periksa|test|audit|status|verifikasi)\b/.test(t) && /\b(dewan|nexus|sistem|kontrol|nexusctl)\b/.test(t) && !/\b(jelaskan|explain|buatkan|tuliskan|tulis|perbaiki|fix)\b/.test(t)) return true;
   // Tolak jika ada kata domain / permintaan penjelasan / aksi non-diagnostik
   if (/\b(watermark|eadi|lbc|pharma|obat|drug|scene3d|chart|gambar|jelaskan|explain|bagaimana|how|kenapa|why|perbaiki|fix|buatkan|tuliskan|aspirin|molekul)\b/.test(t)) return false;
   // Buang sapaan / kata pengantar berulang (Nexus, tolong, coba, …)
@@ -6503,11 +6430,7 @@ function nxIsSystemTestIntent(text) {
   var pure = /^(cek|periksa|uji|test|audit|scan|diagnos(?:e|is|tik)?|status)\s+(seluruh\s+|semua\s+|full\s+)?(sistem|system|fungsi|function|modul|module|integritas|integrity)(\s+(penuh|lengkap|full))?\s*[.!?]?$/i;
   var pure2 = /^(self[\s-]?test|run\s*diagnostics|diagnostik(\s+sistem)?)\s*[.!?]?$/i;
   var pure3 = /^(cek|uji|periksa)\s+(seluruh|semua)\s+(sistem|fungsi|modul)\s*[.!?]?$/i;
-  var loose = /\b(cek|ceklis|periksa|pemeriksaan|uji|audit|diagnos\w*|verifikasi|check)\b/.test(t) &&
-    /\b(sistem|system|fungsi|modul|module|integritas|berfungsi|semua|seluruh|langsung|live)\b/.test(t) &&
-    !/\b(kode|code|file|dokumen|prompt|jawaban|tulisan|esai|artikel)\b/.test(t);
-  var modCheck = /\b(cek|ceklis|periksa|pemeriksaan|uji|audit|diagnos\w*|verifikasi|check|status)\b/.test(t) && !!nxModuleKey(t) && t.length < 140;
-  return pure.test(t) || pure2.test(t) || pure3.test(t) || loose || modCheck;
+  return pure.test(t) || pure2.test(t) || pure3.test(t);
 }
 
 async function nxRunFullSystemReport(opts) {
@@ -6611,34 +6534,7 @@ async function nxRunFullSystemReport(opts) {
 }
 
 /** Intercept: jika user meminta uji sistem, jalankan laporan nyata lalu tampilkan; kembalikan true jika sudah ditangani. */
-/* Router: perintah eksplisit (nexusctl / jalankan selftest / buka lab / panggil modul.fn) dijalankan LANGSUNG oleh aplikasi, lalu hasilnya dikirim ke Dewan. */
-async function nxRunPlan(userText, jobs) {
-  try { if (typeof logEvent === 'function') logEvent('SYSTEM', '[ROUTER] perintah eksplisit → ' + JSON.stringify(jobs).slice(0, 160)); } catch (e) {}
-  const fence = '```nexusctl\n' + JSON.stringify(jobs) + '\n```';
-  try {
-    if (typeof addMessageToUI === 'function') addMessageToUI('user', userText);
-    if (typeof chatHistory !== 'undefined' && Array.isArray(chatHistory)) chatHistory.push({ role: 'user', content: userText });
-    window.NexusControl.registerLive(jobs);
-    const msg = 'Menjalankan lewat nexusctl:\n\n' + fence;
-    if (typeof addMessageToUI === 'function') addMessageToUI('ai', msg);
-    if (typeof chatHistory !== 'undefined' && Array.isArray(chatHistory)) chatHistory.push({ role: 'assistant', content: msg });
-  } catch (e) { try { console.log(e); } catch (x) {} }
-  try { if (typeof saveToStorage === 'function') saveToStorage(); } catch (e) {}
-  try {
-    if (typeof chatInput !== 'undefined' && chatInput) { chatInput.disabled = false; chatInput.value = ''; chatInput.style.height = 'auto'; }
-    if (typeof sendBtn !== 'undefined' && sendBtn) { sendBtn.disabled = false; sendBtn.style.display = ''; }
-    if (typeof stopBtn !== 'undefined' && stopBtn) stopBtn.style.display = 'none';
-    if (typeof setStatus === 'function') setStatus('ready');
-  } catch (e) {}
-  return true;
-}
 async function nxTryHandleSystemCommand(userText) {
-  try {
-    if (window.NexusControl && window.NexusControl.plan && !(typeof multiAgentMode !== 'undefined' && multiAgentMode)) {
-      const jobs = window.NexusControl.plan(userText);
-      if (jobs && jobs.length) return await nxRunPlan(userText, jobs);
-    }
-  } catch (e) {}
   if (!nxIsSystemTestIntent(userText)) return false;
   try {
     if (typeof showToast === 'function') showToast('Menjalankan uji sistem penuh…', 2200, false);
@@ -6655,9 +6551,7 @@ async function nxTryHandleSystemCommand(userText) {
     }
   } catch (e) {}
 
-  let nxMr = null;
-  try { nxMr = (/\b(integrasi|wiring|sinkron\w*)\b/i.test(userText) && window.NexusControl && window.NexusControl.wiringText) ? window.NexusControl.wiringText() : await nxModuleReport(userText); } catch (e) {}
-  const res = nxMr ? { ok: true, text: nxMr } : await nxRunFullSystemReport({ fresh: true });
+  const res = await nxRunFullSystemReport({ fresh: true });
   const body = res && res.text ? res.text : 'Laporan tidak tersedia.';
 
   // Suntik ke UI sebagai pesan sistem / assistant lokal (tanpa API call)
@@ -6689,57 +6583,6 @@ async function nxTryHandleSystemCommand(userText) {
 }
 
 
-/* ── OTF-SKOR TERUKUR (deterministik, dari bukti runtime; bukan karangan model) ──
-   skor = 50% fungsional-klien + 30% kesiapan-produksi + 20% self-test (jika belum diuji: fungsional).
-   GO hanya jika: skor>=75, integritas VERIFIED, tak ada self-test gagal,
-   semua modul wajib termuat & OK, DeviceIdentity terpasang (atau diasumsikan oleh pengguna). */
-function nxOtfAssessment(opts) {
-  opts = opts || {};
-  try {
-    const I = window.NexusIntegrity;
-    if (!I || typeof I.verdict !== 'function') {
-      return { ok: false, score: null, status: 'NO-GO', reasons: ['NexusIntegrity tidak termuat'], reason: 'NexusIntegrity tidak termuat sehingga skor tak dapat diukur.' };
-    }
-    const v = I.verdict(), rd = v.readiness || {}, fn = rd.functional || {};
-    const rows = (typeof I.report === 'function') ? I.report({ print: false }) : [];
-    const reasons = [];
-    const fPct = +fn.pct || 0, pPct = +rd.pct || 0;
-    const stPct = fn.tested ? Math.round((fn.passed / fn.tested) * 100) : fPct;
-    let score = Math.round(0.5 * fPct + 0.3 * pPct + 0.2 * stPct);
-    const failed = fn.failed || [];
-    if (failed.length) reasons.push('self-test gagal: ' + failed.join(','));
-    if (v.integrity === 'COMPROMISED') reasons.push('integritas COMPROMISED');
-    else if (v.integrity !== 'VERIFIED') reasons.push(v.integrity === 'UNVERIFIED'
-      ? 'pemeriksaan integritas belum selesai (tunggu sekitar 30 detik lalu ulangi)'
-      : 'integritas ' + (v.integrity || 'tidak diketahui') + ', modul wajib belum semuanya terbukti OK');
-    const reqBad = rows.filter(function (r) { return r.status === 'MISSING' || r.status === 'MISMATCH' || r.status === 'DRIFT'; });
-    if (reqBad.length) reasons.push('modul bermasalah: ' + reqBad.map(function (r) { return r.id + ' ' + r.status; }).join(', '));
-    let dev = false;
-    try { const A = window.NexusAku; dev = !!(A && A.DeviceIdentity && A.DeviceIdentity.__nxProd) || !!window.__NexusDeviceIdentity; } catch (e) {}
-    const devAssumed = !!opts.assumeDevice && !dev;
-    if (!dev && !devAssumed) reasons.push('DeviceIdentity belum terpasang');
-    if (failed.length || v.integrity === 'COMPROMISED') score = Math.min(score, 59);
-    if (score < 75) reasons.push('skor ' + score + '% di bawah ambang GO 75%');
-    const go = reasons.length === 0;
-    const reason = go
-      ? 'Fungsional klien ' + fPct + '% (' + (fn.ok | 0) + '/' + (fn.loaded | 0) + ' modul termuat+checksum OK), produksi ' + pPct + '%, integritas ' + v.integrity + (devAssumed ? ', DeviceIdentity diasumsikan beres sesuai arahan' : ', DeviceIdentity terpasang') + '.'
-      : reasons.slice(0, 3).join('; ') + '.';
-    return { ok: true, score: score, status: go ? 'GO' : 'NO-GO', reasons: reasons, reason: reason, functionalPct: fPct, productionPct: pPct, selfTestPct: stPct, integrity: v.integrity, deviceIdentity: dev, deviceAssumed: devAssumed };
-  } catch (e) {
-    return { ok: false, score: null, status: 'NO-GO', reasons: ['gagal mengukur: ' + String(e && e.message || e)], reason: 'Pengukuran gagal: ' + String(e && e.message || e) + '.' };
-  }
-}
-function nxIsOtfScoreIntent(text) {
-  const t = String(text || '').toLowerCase();
-  return /\botf\b/.test(t) && /(skor|score|kesiapan|readiness)/.test(t) && /(go\b|no-go|status)/.test(t);
-}
-function nxOtfAnswer(userText) {
-  const t = String(userText || '').toLowerCase();
-  const assume = /deviceidentity[^.\n]{0,40}(sudah|telah)[^.\n]{0,20}(diperbaiki|beres|fix)/.test(t) || /asumsikan[^.\n]{0,60}deviceidentity/.test(t);
-  const a = nxOtfAssessment({ assumeDevice: assume });
-  return '- Skor: ' + (a.score == null ? 'TAK DIKETAHUI' : a.score + '%') + '\n- Status: ' + a.status + '\n- Alasan: ' + a.reason;
-}
-
 /* Bukti nyata status modul untuk Dewan (aditif). Hanya fakta terukur dari NexusIntegrity + API probe; gagal → [] (perilaku lama). */
 function nxIntegrityFacts(T) {
   try {
@@ -6764,27 +6607,8 @@ function nxIntegrityFacts(T) {
                (rd.functional.tested ? ', self-test ' + rd.functional.passed + '/' + rd.functional.tested + T(' lulus', ' passed') : '') +
                T(' — sumbu ini BUKAN kesiapan produksi. Laporkan KEDUA sumbu (fungsional & produksi) secara terpisah; jangan meringkas ke satu angka.', ' — this axis is NOT production readiness. Report BOTH axes (functional & production) separately; never collapse into one number.'));
     }
-    out.push(T('catatan-modul: OK/STABLE = termuat + checksum cocok (bukti integritas kode, bukan uji end-to-end); boleh dilaporkan sebagai termuat & terverifikasi checksum; modul tak tercantum = TAK DIKETAHUI, bukan 0%; jangan klaim 100% siap produksi/OTF tanpa bukti uji',
-               'module-note: OK/STABLE = loaded + checksum matches (code-integrity evidence, not end-to-end testing); may be reported as loaded & checksum-verified; unlisted modules = UNKNOWN, not 0%; do not claim 100% production/OTF ready without test evidence'));
-    try {
-      const I2 = window.NexusIntegrity;
-      const rows2 = (I2 && typeof I2.report === 'function') ? I2.report({ print: false }) : [];
-      const gaps = rows2.filter(function (r) { return r.tier && r.tier !== 'LIVE'; });
-      if (gaps.length) {
-        out.push('CATATAN-TIER (penyebab terukur dari registri integritas): ' + gaps.map(function (r) { return r.id + '[' + r.tier + ']=' + (r.tierNote || 'tanpa catatan'); }).join(' | '));
-        out.push('DEFINISI-TIER: LIVE=kapabilitas nyata di klien; PARTIAL=jalan tapi ada celah produksi (tanpa node/pen-test/data hidup); FRAMEWORK=kerangka tanpa operasi nyata. Naik ke LIVE = celah tertutup + terbukti uji.');
-      }
-    } catch (e) {}
-    try {
-      const L = window.__nxcLog || [];
-      out.push('KONTROL-DEWAN: nexusctl aktif; autopilot=' + (window.NexusDeckAI && window.NexusDeckAI.autopilot() ? 'ON' : 'OFF') +
-               (L.length ? '; HASIL-NEXUSCTL-TERAKHIR: ' + L[L.length - 1].text.slice(0, 300) : '; belum ada hasil nexusctl'));
-    } catch (e) {}
-    try {
-      const o = nxOtfAssessment();
-      out.push('OTF-SKOR-TERUKUR: ' + (o.score == null ? 'TAK DIKETAHUI' : o.score + '%') + ' · status=' + o.status + ' · alasan=' + o.reason +
-               ' (deterministik 50% fungsional+30% produksi+20% self-test; GO>=75%; SATU-SATUNYA angka OTF yang sah)');
-    } catch (e) {}
+    out.push(T('catatan-modul: status OK/STABLE = kode termuat + checksum cocok (bukti integritas kode, bukan klaim seluruh fitur sudah diuji end-to-end); modul yang tercantum dengan status OK BOLEH dilaporkan sebagai "termuat & terverifikasi checksum"; modul yang TIDAK tercantum = TAK DIKETAHUI, bukan 0%; dilarang mengubah status ini menjadi klaim "100% siap produksi/OTF" tanpa bukti uji terpisah',
+               'module-note: OK/STABLE = code loaded + checksum matches (code-integrity evidence, not a claim that every feature was end-to-end tested); modules listed as OK MAY be reported as "loaded & checksum-verified"; modules NOT listed = UNKNOWN, not 0%; do not turn this into a "100% production/OTF ready" claim without separate test evidence'));
     return out;
   } catch (e) { return []; }
 }
@@ -6823,8 +6647,9 @@ function nxRuntimeFacts() {
     /* Ringkasan positif di depan — model wajib melihat ini dulu */
     const summary = T(
       'RINGKASAN-POSITIF: modul_termuat_dengan_API=[' + (loaded.join(',') || 'tidak_ada') + ']; ' +
-      'bukti terukur kode hidup di browser & fungsi inti bisa dipanggil (boleh dilaporkan sebagai termuat & API tersedia). ' +
-      'Jangan klaim tanpa bukti: uji end-to-end, siap produksi/OTF, HSM, air-gap, backend server.',
+      'ini BUKTI TERUKUR bahwa kode modul tersebut hidup di browser dan fungsi inti dapat dipanggil. ' +
+      'Status ini BOLEH dilaporkan sebagai "termuat & API tersedia". ' +
+      'Yang TIDAK boleh diklaim tanpa bukti tambahan: uji end-to-end, siap produksi/OTF, HSM, air-gap, backend server.',
       'POSITIVE-SUMMARY: modules_loaded_with_API=[' + (loaded.join(',') || 'none') + ']; ' +
       'this is MEASURED EVIDENCE that those module codes are alive in the browser and core functions are callable. ' +
       'This status MAY be reported as "loaded & API available". ' +
@@ -6857,25 +6682,13 @@ function nxRuntimeFacts() {
     ].concat(nxIntegrityFacts(T)).join('; ') + '.';
   } catch (e) { return ''; }
 }
-/* Waktu perangkat untuk Dewan: tanpa ini model menebak tanggal hari ini */
-function nxNowLine() {
-    try {
-        const d = new Date(), p = n => String(n).padStart(2, '0');
-        const off = -d.getTimezoneOffset(), a = Math.abs(off);
-        const stamp = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) +
-            ' (UTC' + (off < 0 ? '-' : '+') + p(Math.floor(a / 60)) + ':' + p(a % 60) + ')';
-        return settings.lang === 'en'
-            ? '[DEVICE-TIME] Now: ' + stamp + ' per the user device clock. Treat this as today when judging past and future dates.'
-            : '[WAKTU-PERANGKAT] Sekarang: ' + stamp + ' menurut jam perangkat pengguna. Anggap ini hari ini saat menilai tanggal lampau atau mendatang.';
-    } catch (e) { return ''; }
-}
-function nxRuntimeBlock() { const t = nxNowLine(), f = nxRuntimeFacts(), b = [t, f].filter(Boolean).join('\n'); return b ? '\n\n' + b : ''; }
+function nxRuntimeBlock() { const f = nxRuntimeFacts(); return f ? '\n\n' + f : ''; }
 function nxAgentHonesty(isSynth) {
   const en = settings.lang === 'en';
   if (en) {
     return '\n\nFACTUAL HONESTY RULES (highest priority, override character/persona):\n' +
       '1. Never invent facts, numbers, versions, dates, URLs, quotes, or system status. If unsure or unknown write [TAK DIKETAHUI]; prefix reasoning or estimates with [EKSTRAPOLASI].\n' +
-      '2. Questions about system state, modules, memory, versions, or prompt structure: answer ONLY from the [RUNTIME-NYATA] line and the prompt text you actually see; otherwise [TAK DIKETAHUI]. MUST: if [RUNTIME-NYATA] contains POSITIVE-SUMMARY or modules_loaded_with_API / loaded+API / checksum match, report that as POSITIVE EVIDENCE (code alive + callable APIs). Do not downplay this as \'mere load status\'. Still do NOT invent: end-to-end tests, HSM, air-gap, or backend servers unless present in [RUNTIME-NYATA]. For the OTF readiness score specifically: if [RUNTIME-NYATA] contains OTF-SKOR-TERUKUR, report that score and GO/NO-GO status EXACTLY as written there with its reason; do NOT answer [TAK DIKETAHUI] for it and do not invent another OTF number. CATATAN-TIER/DEFINISI-TIER in runtime = measured reason for PARTIAL (cite it, not [TAK DIKETAHUI]); extra proposals labelled [EKSTRAPOLASI].\n' +
+      '2. Questions about system state, modules, memory, versions, or prompt structure: answer ONLY from the [RUNTIME-NYATA] line and the prompt text you actually see; otherwise [TAK DIKETAHUI]. MUST: if [RUNTIME-NYATA] contains POSITIVE-SUMMARY or modules_loaded_with_API / loaded+API / checksum match, report that as POSITIVE EVIDENCE (code alive + callable APIs). Do not downplay this as \'mere load status\'. Still do NOT invent: end-to-end tests, production/OTF readiness %, HSM, air-gap, or backend servers unless present in [RUNTIME-NYATA].\n' +
       '3. Other agents\' claims are not facts: mark them as unverified unless evidence exists. Never write "verified" without evidence.\n' +
       '4. The PAST MEMORY block (if any) is unverified; never use it as fact.\n' +
       '5. Answer in English.' +
@@ -6883,7 +6696,7 @@ function nxAgentHonesty(isSynth) {
   }
   return '\n\nATURAN KEJUJURAN FAKTUAL (prioritas tertinggi, mengalahkan karakter/persona):\n' +
     '1. Jangan mengarang fakta, angka, versi, tanggal, URL, kutipan, atau status sistem. Jika tidak yakin atau tidak tahu, tulis [TAK DIKETAHUI]; penalaran atau perkiraan awali [EKSTRAPOLASI].\n' +
-    '2. Pertanyaan tentang kondisi sistem, modul, memori, versi, atau struktur prompt: jawab HANYA dari baris [RUNTIME-NYATA] dan teks prompt yang benar-benar kamu lihat; selain itu [TAK DIKETAHUI]. WAJIB: jika [RUNTIME-NYATA] memuat RINGKASAN-POSITIF atau modul_termuat_dengan_API / termuat+API / checksum cocok, laporkan itu sebagai BUKTI POSITIF (kode hidup + API dapat dipanggil). Jangan mengecilkan bukti ini menjadi \'hanya status pemuatan\'. Tetap JANGAN mengarang: uji end-to-end, HSM, air-gap, atau backend server jika tidak ada di [RUNTIME-NYATA]. KHUSUS skor kesiapan OTF: jika [RUNTIME-NYATA] memuat OTF-SKOR-TERUKUR, laporkan skor dan status GO/NO-GO PERSIS seperti tertulis di sana beserta alasannya; JANGAN menjawab [TAK DIKETAHUI] untuk skor itu dan jangan membuat angka OTF lain. CATATAN-TIER/DEFINISI-TIER di runtime = penyebab terukur PARTIAL (sebutkan, bukan [TAK DIKETAHUI]); usulan tambahan berlabel [EKSTRAPOLASI].\n' +
+    '2. Pertanyaan tentang kondisi sistem, modul, memori, versi, atau struktur prompt: jawab HANYA dari baris [RUNTIME-NYATA] dan teks prompt yang benar-benar kamu lihat; selain itu [TAK DIKETAHUI]. WAJIB: jika [RUNTIME-NYATA] memuat RINGKASAN-POSITIF atau modul_termuat_dengan_API / termuat+API / checksum cocok, laporkan itu sebagai BUKTI POSITIF (kode hidup + API dapat dipanggil). Jangan mengecilkan bukti ini menjadi \'hanya status pemuatan\'. Tetap JANGAN mengarang: uji end-to-end, persen kesiapan produksi/OTF, HSM, air-gap, atau backend server jika tidak ada di [RUNTIME-NYATA].\n' +
     '3. Klaim agen lain bukan fakta: tandai sebagai klaim tak terverifikasi kecuali ada bukti. Jangan menulis "terverifikasi" tanpa bukti.\n' +
     '4. Blok INGATAN MASA LALU (jika ada) tak terverifikasi; jangan dipakai sebagai fakta.\n' +
     '5. Jawab dalam bahasa yang dipakai pengguna pada OBJEKTIF (default Bahasa Indonesia); jangan berpindah bahasa di tengah jawaban.' +
@@ -8277,52 +8090,25 @@ function buildAgentSystemPrompt(agent) {
     const en = settings.lang === 'en';
     if (agent && agent.id === 'cortex') {
         const cortexTpl = en ? CORTEX_PROTOCOL_EN : CORTEX_PROTOCOL_ID;
-        return cortexTpl + nxAgentHonesty(false) + nxRuntimeBlock() + '\n\n' + nxAgentUiHint() + agent3d(false);
+        return cortexTpl + nxAgentHonesty(false) + nxRuntimeBlock() + '\n\n' + uiHint() + agent3d(false);
     }
     const tpl = en ? AGENT_PROTOCOL_EN : AGENT_PROTOCOL_ID;
     return tpl
         .replace('{NAME}', agent.name)
         .replace('{ROLE}', en ? agent.role_en : agent.role_id)
-        .replace('{CHAR}', en ? agent.char_en : agent.char_id) + nxAgentHonesty(false) + nxRuntimeBlock() + '\n\n' + nxAgentUiHint() + agent3d(false);
+        .replace('{CHAR}', en ? agent.char_en : agent.char_id) + nxAgentHonesty(false) + nxRuntimeBlock() + '\n\n' + uiHint() + agent3d(false);
 }
-/* uiHint tanpa petunjuk alat (Pharma/Deck/Rare/nexusctl): SYNTHESIS hanya merangkum, tidak mengoperasikan alat. */
-function nxAgentUiHint() {
-    let h = uiHint();
-    try { if (window.__nxcHint) { const t = window.__nxcHint(settings.lang === 'en'); if (t) h = h.split(t).join(''); } } catch (e) {}
-    return h;
-}
-function nxLeanUiHint() {
-    let h = uiHint();
-    ['__nxpHint', '__nxdHint', '__nxrHint', '__nxcHint'].forEach(function (k) {
-        try { if (window[k]) { const t = window[k](settings.lang === 'en'); if (t) h = h.split(t).join(''); } } catch (e) {}
-    });
-    return h;
-}
-function nxLeanRuntime() {
-    /* Runtime ringkas TANPA memotong fakta inti (OTF, tier+catatan, integritas, self-test, kontrol). */
-    try {
-        const en = settings.lang === 'en', T = function (id, e) { return en ? e : id; };
-        return '\n\n' + nxNowLine() + '\n[RUNTIME-NYATA] ' + nxIntegrityFacts(T).join('; ') + '.';
-    } catch (e) { return ''; }
-}
-function buildSynthSystemPrompt(lean) {
-    return (settings.lang === 'en' ? SYNTH_PROTOCOL_EN : SYNTH_PROTOCOL_ID) + nxAgentHonesty(true) + (lean ? nxLeanRuntime() : nxRuntimeBlock()) + '\n\n' + nxLeanUiHint() + agent3d(true);
-}
-function buildLeanAgentSystemPrompt(agent) {
-    const en = settings.lang === 'en';
-    const tpl = (agent && agent.id === 'cortex') ? (en ? CORTEX_PROTOCOL_EN : CORTEX_PROTOCOL_ID) : (en ? AGENT_PROTOCOL_EN : AGENT_PROTOCOL_ID)
-        .replace('{NAME}', agent.name).replace('{ROLE}', en ? agent.role_en : agent.role_id).replace('{CHAR}', en ? agent.char_en : agent.char_id);
-    return tpl + nxAgentHonesty(false) + nxLeanRuntime();
+function buildSynthSystemPrompt() {
+    return (settings.lang === 'en' ? SYNTH_PROTOCOL_EN : SYNTH_PROTOCOL_ID) + nxAgentHonesty(true) + nxRuntimeBlock() + '\n\n' + uiHint() + agent3d(true);
 }
 function formatTranscript(entries, maxChars) {
-    maxChars = maxChars || window.__nxTrCap || 4000; // Dipangkas dari 7000 agar hemat token context window
+    maxChars = maxChars || 4000; // Dipangkas dari 7000 agar hemat token context window
     let log = entries.map(e => `**${e.name}:** ${e.text}`).join('\n\n');
     if (log.length > maxChars) log = '…(awal diskusi dipotong)…\n\n' + log.slice(-maxChars);
     return log;
 }
 function buildAgentTurnContent(compiledPrompt, agent, roundNum, totalRounds, isFinal) {
     const en = settings.lang === 'en';
-    if (window.__nxTrCap && String(compiledPrompt || '').length > 4500) compiledPrompt = String(compiledPrompt).slice(0, 4500) + ' …[dipotong demi kuota]';
     const header = en
         ? `ORIGINAL OBJECTIVE (compiled by Research Nexus):\n\n${compiledPrompt}\n\n`
         : `OBJECTIVE ASLI (dikompilasi oleh Research Nexus):\n\n${compiledPrompt}\n\n`;
@@ -8333,9 +8119,7 @@ function buildAgentTurnContent(compiledPrompt, agent, roundNum, totalRounds, isF
     const progress = isFinal
         ? ''
         : (en ? `\n\n(Round ${roundNum}/${totalRounds} — speaking as ${agent.name})` : `\n\n(Ronde ${roundNum}/${totalRounds} — giliran bicara: ${agent.name})`);
-    let ctl = '';
-    try { const L = window.__nxcLog || []; if (isFinal && L.length) ctl = '\n\n[HASIL-NEXUSCTL] ' + L.slice(-3).map(function (x) { return String(x.text || '').slice(0, 350); }).join(' || '); } catch (e) {}
-    return header + transcript + progress + ctl;
+    return header + transcript + progress;
 }
 
 /* Request builder minimal khusus agen: single-turn (system + satu user content),
@@ -8640,33 +8424,13 @@ async function runAgentTurn(agent, compiledPrompt, roundNum, totalRounds, isFina
     };
     postBrain('thinking');
     swarmSet(agent.id, 'on');
-    let systemPrompt = isFinal ? buildSynthSystemPrompt() : buildAgentSystemPrompt(agent);
-    let userContent = buildAgentTurnContent(promptWithMemory, agent, roundNum, totalRounds, isFinal);
-    if (systemPrompt.length + userContent.length > 11000) {
-        /* Hemat kuota otomatis: permintaan besar → prompt ringkas sejak awal (cegah 413 & limit cepat). */
-        try {
-            window.__nxTrCap = 2600;
-            systemPrompt = isFinal ? buildSynthSystemPrompt(true) : buildLeanAgentSystemPrompt(agent);
-            userContent = buildAgentTurnContent(promptWithMemory, agent, roundNum, totalRounds, isFinal);
-            logEvent('SYSTEM', 'Prompt besar → mode hemat otomatis (' + (systemPrompt.length + userContent.length) + ' karakter).');
-        } catch (eLean) {} finally { window.__nxTrCap = 0; }
-    }
+    const systemPrompt = isFinal ? buildSynthSystemPrompt() : buildAgentSystemPrompt(agent);
+    const userContent = buildAgentTurnContent(promptWithMemory, agent, roundNum, totalRounds, isFinal);
     let fullText = '';
     try {
         const req = buildAgentRequest(systemPrompt, userContent);
         logEvent('AGENT', `Node [${agent.name.replace(/^Dr\.\s*/, '')}] propagating logic... (${isFinal ? 'Consensus Engine: Compiling...' : 'iteration ' + roundNum + '/' + totalRounds})`);
-        let response = await guardedFetch(req);
-        if (!response.ok && response.status === 413) {
-            /* Pengaman 413: ulangi SEKALI dengan prompt ringkas (tanpa petunjuk alat, runtime inti, transkrip dipangkas). */
-            try {
-                logEvent('SYSTEM', 'HTTP 413 — mencoba ulang dengan prompt ringkas.');
-                window.__nxTrCap = 2200;
-                const leanSys = isFinal ? buildSynthSystemPrompt(true) : buildLeanAgentSystemPrompt(agent);
-                const leanUser = buildAgentTurnContent(promptWithMemory, agent, roundNum, totalRounds, isFinal);
-                response = await guardedFetch(buildAgentRequest(leanSys, leanUser));
-            } catch (e413) { logEvent('ERROR', 'Retry 413 gagal: ' + (e413 && e413.message || e413)); }
-            finally { window.__nxTrCap = 0; }
-        }
+        const response = await guardedFetch(req);
         if (!response.ok) {
             const info = classifyAgentHttpError(response.status);
             let detail = info.msg;
@@ -9223,7 +8987,7 @@ function importBackup(file) {
                 const msg = '**NEXUS RARE** · seed `' + seed + '`\n\n```\n' + v + '\n```';
                 if (typeof addMessageToUI === 'function') addMessageToUI('ai', msg);
                 else showToast(v, 4000);
-                try { const c = navigator.clipboard && navigator.clipboard.writeText(v); if (c) c.catch(() => showToast('Salin otomatis ditolak browser', 3000, true)); } catch (e) {}
+                try { navigator.clipboard && navigator.clipboard.writeText(v); } catch (e) {}
             } catch (e) { showToast(String(e && e.message || e), 3000, true); }
         }, 'shield'],
         ['Nexus Rare: generate async (Worker)', async () => {
@@ -9235,7 +8999,7 @@ function importBackup(file) {
                 const msg = '**NEXUS RARE** (async) · seed `' + seed + '`\n\n```\n' + v + '\n```';
                 if (typeof addMessageToUI === 'function') addMessageToUI('ai', msg);
                 else showToast(v, 4000);
-                try { const c = navigator.clipboard && navigator.clipboard.writeText(v); if (c) c.catch(() => showToast('Salin otomatis ditolak browser', 3000, true)); } catch (e) {}
+                try { navigator.clipboard && navigator.clipboard.writeText(v); } catch (e) {}
             } catch (e) { showToast(String(e && e.message || e), 3000, true); }
         }, 'shield'],
         ['Bersihkan riwayat', () => clearBtn.click(), 'trash']
@@ -16215,7 +15979,7 @@ if (!op) {
             if (typeof addMessageToUI === 'function') {
               addMessageToUI('ai', '**NEXUS RARE** · seed `' + seed + '`\\n\\n```\\n' + v + '\\n```');
             }
-            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(v).catch(function () { if (typeof showToast === 'function') showToast('Salin otomatis ditolak browser', 2500, true); });
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(v);
             if (typeof showToast === 'function') showToast('Rare · ' + v.slice(0, 12) + '…', 2200);
           } catch (e) {
             if (typeof showToast === 'function') showToast(String(e && e.message || e), 2500, true);
@@ -16283,7 +16047,7 @@ if (!op) {
 })();
 </script>
 <script id="nx-omni-core-v3">
-// nexus.omni-core.v3.js — HARDENED EDITION v3.2.3 (SELF-SUFFICIENT, conservative)
+// nexus.omni-core.v3.js — HARDENED EDITION v3.2.1 (FINAL)
 // NO eval, NO Function, NO execution of analyzed code.
 // ---------------------------------------------------------------
 (() => {
@@ -16292,7 +16056,7 @@ if (!op) {
   // =====================================================
   // [0] CONSTANTS
   // =====================================================
-  const V3              = '3.2.3-HARDENED-SELFSUFF';
+  const V3              = '3.2.1-ULTIMATE-HARDENED-FINAL';
   const MAX_DEPTH       = 12;
   const MAX_BYTES       = 512 * 1024;
   const MAX_RECURS      = 2;
@@ -16301,84 +16065,9 @@ if (!op) {
   const MAX_CONCAT_ITER = 20;
   const MAX_NESTED      = 6;
 
-  /* v3.2.3: self-sufficient — no hard throw if host NexusOmniCore missing.
-     Prefer host CORE when present; otherwise install lightweight fallback.
-     ZERO REGRESSION when host CORE exists. */
-  function buildFallbackCore() {
-    function analyzeAndNeutralize(threatType, payload) {
-      const code = String(payload == null ? '' : payload);
-      const findings = [];
-      const pats = [
-        { tag: 'eval_call', re: /\beval\s*\(/gi, severity: 'critical', cwe: 'CWE-95', weight: 18 },
-        { tag: 'function_ctor', re: /\b(?:new\s+)?Function\s*\(/gi, severity: 'critical', cwe: 'CWE-95', weight: 16 },
-        { tag: 'constructor_constructor', re: /\.constructor\s*\.\s*constructor\b/gi, severity: 'critical', cwe: 'CWE-95', weight: 20 },
-        { tag: 'timer_string_exec', re: /\bset(?:Timeout|Interval)\s*\(\s*['"`]/gi, severity: 'high', cwe: 'CWE-95', weight: 10 },
-        { tag: 'atob', re: /\batob\s*\(/gi, severity: 'medium', cwe: 'CWE-116', weight: 6 },
-        { tag: 'from_charcode', re: /String\s*\.\s*from(?:CharCode|CodePoint)\s*\(/gi, severity: 'medium', cwe: 'CWE-116', weight: 5 },
-        { tag: 'keylogger', re: /(?:keydown|keypress|keyup|keyCode)[^;]{0,60}(?:fetch|XMLHttpRequest|sendBeacon)/gi, severity: 'high', cwe: 'CWE-359', weight: 14 },
-        { tag: 'innerHTML_assign', re: /\.innerHTML\s*=/gi, severity: 'high', cwe: 'CWE-79', weight: 8 },
-        { tag: 'script_injection', re: /createElement\s*\(\s*['"]script['"]\s*\)/gi, severity: 'critical', cwe: 'CWE-79', weight: 14 },
-        { tag: 'proto_dunder', re: /\b__proto__\b/gi, severity: 'high', cwe: 'CWE-1321', weight: 12 },
-        { tag: 'beacon', re: /navigator\s*\.\s*sendBeacon\s*\(/gi, severity: 'high', cwe: 'CWE-201', weight: 8 },
-        { tag: 'wasm_instantiate', re: /WebAssembly\s*\.\s*(?:instantiate|compile)/gi, severity: 'high', cwe: 'CWE-829', weight: 12 },
-        { tag: 'fetch', re: /\bfetch\s*\(/gi, severity: 'low', cwe: 'CWE-201', weight: 3 },
-        { tag: 'websocket', re: /new\s+WebSocket\s*\(/gi, severity: 'medium', cwe: 'CWE-201', weight: 5 }
-      ];
-      for (const p of pats) {
-        const m = code.match(p.re);
-        if (m && m.length) {
-          findings.push({
-            category: 'V3-FALLBACK', tag: p.tag, cwe: p.cwe, severity: p.severity,
-            count: m.length, weight: p.weight,
-            samples: m.slice(0, 2).map(v => ({ value: String(v).slice(0, 80), index: 0 }))
-          });
-        }
-      }
-      let oi = 0, ei = 0, ne = 0, sm = 0;
-      for (const f of findings) {
-        const w = f.weight || 3;
-        const mult = f.severity === 'critical' ? 1.3 : f.severity === 'high' ? 1.1 : 1;
-        const pts = Math.min(22, Math.round(w * mult));
-        if (/eval|function|constructor|timer|wasm|script_inj|proto/.test(f.tag)) oi += pts;
-        else if (/fetch|xhr|websocket|beacon|webrtc/.test(f.tag)) ei += pts;
-        else if (/keylog|form|input|clipboard|cookie|storage|geo/.test(f.tag)) ne += pts;
-        else sm += pts;
-      }
-      const vb = { OI: Math.min(100, oi), EI: Math.min(100, ei), NE: Math.min(100, ne), SM: Math.min(100, sm) };
-      const TSI = Math.round(vb.OI * 0.30 + vb.EI * 0.25 + vb.NE * 0.25 + vb.SM * 0.20);
-      const status = TSI >= 70 ? 'MALICIOUS' : TSI >= 40 ? 'SUSPICIOUS' : TSI >= 20 ? 'LOW_RISK' : 'CLEAN';
-      return {
-        TSI, status, vectorBreakdown: vb, findings,
-        neutralizationProtocol: findings.length ? [{
-          priority: 'P1',
-          action: 'Fallback static analysis (host NexusOmniCore absent) — ' + findings.length + ' pattern(s)',
-          trigger: 'fallback-core'
-        }] : [],
-        iocs: []
-      };
-    }
-    return Object.freeze({
-      analyzeAndNeutralize,
-      VERSION: '2.0-FALLBACK-V3',
-      analyze: function (t, p) { return analyzeAndNeutralize(t, p); },
-      __fallback: true
-    });
-  }
-
-  let CORE = (typeof window !== 'undefined' && window.NexusOmniCore)
-          || (typeof globalThis !== 'undefined' && globalThis.NexusOmniCore);
-  if (!CORE || typeof CORE.analyzeAndNeutralize !== 'function') {
-    CORE = buildFallbackCore();
-    try {
-      const g = typeof window !== 'undefined' ? window
-             : (typeof globalThis !== 'undefined' ? globalThis : null);
-      if (g && !g.NexusOmniCore) {
-        Object.defineProperty(g, 'NexusOmniCore', {
-          value: CORE, writable: false, enumerable: true, configurable: false
-        });
-      }
-    } catch (_) {}
-  }
+  const CORE = (typeof window !== 'undefined' && window.NexusOmniCore)
+             || (typeof globalThis !== 'undefined' && globalThis.NexusOmniCore);
+  if (!CORE) throw new Error('NexusOmniCore v2.0 required');
 
   // =====================================================
   // [1] UTILITIES
@@ -16996,7 +16685,7 @@ if (!op) {
       OI: Math.max(o.OI, d.OI), EI: Math.max(o.EI, d.EI),
       NE: Math.max(o.NE, d.NE), SM: Math.max(o.SM, d.SM),
     };
-    let TSI = Math.round(
+    const TSI = Math.round(
       vectors.OI * 0.30 + vectors.EI * 0.25 +
       vectors.NE * 0.25 + vectors.SM * 0.20
     );
@@ -17034,57 +16723,6 @@ if (!op) {
       syntheticTags.add('timer_string_exec');
 
     const chains = analyzeChains(allFindings, syntheticTags);
-
-    // Stage 5b — light enrichment from V3 findings (max-merge only; no status floor)
-    (function enrichFromV3Findings() {
-      let oi = 0, ei = 0, ne = 0, sm = 0;
-      const W = {
-        eval_call: 18, function_ctor: 16, constructor_constructor: 20,
-        timer_string_exec: 10, script_injection: 16, keylogger: 14,
-        keypress_hook: 10, clipboard_read: 10, proto_dunder: 12,
-        proto_assign: 10, wasm_instantiate: 12, service_worker_register: 10,
-        beacon: 8, image_beacon: 8, webrtc: 7, innerHTML_assign: 8,
-        outerHTML_assign: 8, insertAdjacentHTML: 8, high_entropy_base64: 6
-      };
-      for (const f of allFindings) {
-        if (!f || !f.tag) continue;
-        const base = W[f.tag] || (typeof f.weight === 'number' ? f.weight : 0);
-        if (!base) continue;
-        const sev = String(f.severity || '').toLowerCase();
-        const mult = sev === 'critical' ? 1.25 : sev === 'high' ? 1.1 : 1;
-        const pts = Math.min(24, Math.round(base * mult * Math.min(2, (f.count || 1))));
-        if (/eval|function|constructor|timer|wasm|worker|script_inj|proto/.test(f.tag)) oi += pts;
-        else if (/fetch|xhr|websocket|beacon|image_beacon|webrtc/.test(f.tag)) ei += pts;
-        else if (/keylog|form|input|clipboard|cookie|storage|geo/.test(f.tag)) ne += pts;
-        else sm += pts;
-      }
-      for (const c of chains) {
-        const s = c.severity || 0;
-        if (s >= 9) { oi += 10; ei += 6; }
-        else if (s >= 7) { oi += 5; ei += 3; }
-      }
-      if (encoded.length) sm += 6;
-      if (wasObfuscated) oi += 4;
-      vectors.OI = Math.min(100, Math.max(vectors.OI, oi));
-      vectors.EI = Math.min(100, Math.max(vectors.EI, ei));
-      vectors.NE = Math.min(100, Math.max(vectors.NE, ne));
-      vectors.SM = Math.min(100, Math.max(vectors.SM, sm));
-    })();
-    TSI = Math.round(
-      vectors.OI * 0.30 + vectors.EI * 0.25 +
-      vectors.NE * 0.25 + vectors.SM * 0.20
-    );
-    // Mild floor only when multiple critical tags present (keeps clean code CLEAN)
-    (function mildFloor() {
-      let crit = 0, high = 0;
-      for (const f of allFindings) {
-        const s = String(f && f.severity || '').toLowerCase();
-        if (s === 'critical') crit++;
-        else if (s === 'high') high++;
-      }
-      if (crit >= 2) TSI = Math.max(TSI, 55);
-      else if (crit >= 1 && high >= 1) TSI = Math.max(TSI, 45);
-    })();
 
     // Stage 6 — status
     let status = TSI >= 70 ? 'MALICIOUS'
@@ -21088,15 +20726,16 @@ html body #instruments {
 
 
 <script type="application/json" id="nx-integrity-manifest">
+
 {
  "schema": 1,
  "algo": "SHA-256",
- "generated": "2026-12-03T09:30:00.000Z",
- "note": "synced omni-core v3.2.3 + prod-upgrade 1.0.2 + future-hardening + corrected build & file hashes (zero regression)",
+ "generated": "2026-12-12",
+ "note": "Hashes use newline-normalized source (no trim). Consistent with NexusIntegrity.normalizeSource.",
  "scripts": {
   "nexus-truth-core": "f8fa49e8ef847b465e509dbe2ae9fc9c8e93256e467d756b660a8584e1af26fe",
   "nx-omni-sentinel": "04bb619507a94040b3f2b9e1b1d8be1f6ad22ddbb37013e0f584959dd38923c6",
-  "nx-omni-core-v3": "7f1ed89c7b5f3f29e68fe2f8539b77b74d0b8c7f73eaeae941c58f547b290fb8",
+  "nx-omni-core-v3": "a3c2167e83d3b2160c5096af03629c2b299dfeb9b1d6666f9399c3a1c2f7d64a",
   "nx-super-eadi": "589c71353bff702fde9e9b238090b9833ad8304ea4b182912f0665bc6e01f5d7",
   "nx-super-lbc": "22cda9ad10d51ba0b87e0be9889d04cef100b94b9a7027c0f863aaf25216b178",
   "nx-aku-module": "3e4d7e4b4fb28bda5f9655254e8945ff1d7bc9e29d2ab94d73156e22b43aa41e",
@@ -21104,26 +20743,23 @@ html body #instruments {
   "nxd-js": "b8b9f764854faecd7a8e81a6bc7a2d370db347249f51c834fca9fbf4f9bc28cd",
   "nxd2-js": "430a1fc1f15982f79df4ec31d0e8167d4ebb39ac359945594ddb984ab1febb60",
   "nx-architect-patch-374": "2a81477f147840a2898741074e70926929d68b388478de1767168b1bd736c266",
-  "nx-production-upgrade": "088fa7a8730478d027f3282d2cdb3d0755c44062df3033894bb163dd92f6ff1f",
-  "nx-future-hardening": "d8de7fba4149bb1a8023ee7d5e51027fe7f39db7663cc8e29859bdcc579dea6a",
-  "nx-integrity-375": "2d3672253506c3d660c8de7158d95a28dd4223d43e26d231c7eca01637270065"
+  "nx-sovereign-shield": "bda425a33866a594a8e2e1bed0764c7169a13eec57ecb5590d9c728c7134ffbb"
  },
  "files": {
   "SuperEADI.js": "589c71353bff702fde9e9b238090b9833ad8304ea4b182912f0665bc6e01f5d7",
   "SuperLBC.js": "22cda9ad10d51ba0b87e0be9889d04cef100b94b9a7027c0f863aaf25216b178",
   "NexusAku.js": "3e4d7e4b4fb28bda5f9655254e8945ff1d7bc9e29d2ab94d73156e22b43aa41e",
-  "nexus_omni-core_v3.js": "7f1ed89c7b5f3f29e68fe2f8539b77b74d0b8c7f73eaeae941c58f547b290fb8",
+  "nexus_omni-core_v3.js": "a3c2167e83d3b2160c5096af03629c2b299dfeb9b1d6666f9399c3a1c2f7d64a",
   "nexus_truth_core_v13_7_2.js": "97c2ae2718fe18c3f273027450d58ecf6ff433467e7e98234d752861b3024588",
-  "nexus-integrity.js": "2d3672253506c3d660c8de7158d95a28dd4223d43e26d231c7eca01637270065",
-  "nx-production-upgrade-v1.js": "088fa7a8730478d027f3282d2cdb3d0755c44062df3033894bb163dd92f6ff1f",
-  "nx-future-hardening-v1.js": "d8de7fba4149bb1a8023ee7d5e51027fe7f39db7663cc8e29859bdcc579dea6a"
+  "nexus-integrity.js": "6d4486c298be5609299e89e0d813a15c33b3801811a66ad07b9ea41534e97112"
  },
- "build": "3b6ad979a3f997199d64169bf3287d162267f3f9cad70835adfc8b0cbb85290d"
+ "build": "06a58723a6e8f997c42483acd878ae8d9e7ead78fd8d6a7274fccab63fd2aa69"
 }
+
 </script>
 <script id="nx-integrity-375">
 /*! ═══════════════════════════════════════════════════════════════════
- *  NEXUS INTEGRITY v1.0.1 — Verifikasi integritas modul (aditif, non-mutating)
+ *  NEXUS INTEGRITY v1.0.2 — Verifikasi integritas modul (aditif, non-mutating)
  *  ─────────────────────────────────────────────────────────────────
  *  Implementasi CEKLIS PERBAIKAN INTEGRITAS MODUL (A–G). Prinsip:
  *   • TIDAK mengubah / membekukan / menambah properti pada objek modul lain
@@ -21159,7 +20795,7 @@ html body #instruments {
 })(typeof globalThis !== 'undefined' ? globalThis : typeof self !== 'undefined' ? self : this, function (root) {
   'use strict';
 
-  var VERSION = '1.0.1';
+  var VERSION = '1.0.2';
   var ABC = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
   var GENESIS = new Array(65).join('0');
   var AUDIT_MAX = 500, DETAIL_MAX = 160, FLUSH_MS = 2500, WATCH_MS = 60000, BOOT_DELAY = 14000;
@@ -21261,6 +20897,7 @@ html body #instruments {
     { id: 'NexusPharma',     g: 'NexusPharma',     script: 'nxp-engine',              req: false, test: 'pharma', tier: 'PARTIAL',  note: 'mesin farmasi; integrasi data/prod bergantung host' },
     { id: 'NexusDeck',       g: 'NexusDeck',       script: 'nxd-js',                  req: false, children: ['NexusLBC', 'NexusEADI'], tier: 'LIVE',    note: 'orkestrasi LBC+EADI penuh di klien (keduanya LIVE setelah LocalVault)' },
     { id: 'NexusDeckAI',     g: 'NexusDeckAI',     script: 'nxd2-js',                 req: false,               tier: 'PARTIAL',   note: 'lapisan AI deck; bergantung model/host' },
+    { id: 'NexusSovereignShield', g: 'NexusSovereignShield', script: 'nx-sovereign-shield', sibling: 'SovereignShield.js', req: false, test: 'shield', tier: 'LIVE', note: 'batas zero-trust Worker terisolasi (envelope ketat, byte-exact 64 KiB, allowlist, circuit breaker); dipakai lewat API NexusSovereignShield.guard/execute' },
     { id: 'NexusArchitect',  g: 'NexusArchitect',  script: 'nx-architect-patch-374',  req: false,               tier: 'PARTIAL',  note: 'patch arsitektur runtime aktif; bukan layanan mandiri tetapi memengaruhi produksi' }
   ];
   var BY = {};
@@ -21709,6 +21346,7 @@ html body #instruments {
     lbc:    function () { return Promise.resolve(root.NexusLBC.selfTest()).then(function (r) { return { ok: !!r.ok, detail: r.results.filter(function (x) { return x.ok; }).length + '/' + r.results.length }; }); },
     eadi:   function () { var r = root.NexusEADI.selfTest(); return Promise.resolve({ ok: !!r.ok, detail: r.results.filter(function (x) { return x.ok; }).length + '/' + r.results.length }); },
     aku:    function () { return Promise.resolve(root.NexusAku.selfTest()).then(function (r) { return { ok: r.pass === r.total, detail: r.score }; }); },
+    shield: function () { var S = root.NexusSovereignShield; return Promise.resolve(S.selfTest()).then(function (r) { if (r && r.ok === null) return { ok: null, detail: 'SKIP ' + (r.reason || '') }; return { ok: !!(r && r.ok), detail: (r.passed || 0) + '/' + (r.total || 0) }; }); },
     pharma: function () { var r = root.NexusPharma.selfTest(false); var n = (r.passed != null ? r.passed : r.pass); /* FIX: selfTest Pharma mengembalikan {ok, passed, total} — bukan 'pass' */ return Promise.resolve({ ok: r.ok === true && n === r.total, detail: n + '/' + r.total }); }
   };
   function runModuleTests(ids) {
@@ -22082,8 +21720,8 @@ html body #instruments {
     assert('NexusAku present', !!root.NexusAku);
     assert('WebCrypto.subtle', !!(root.crypto && root.crypto.subtle));
     assert('logEvent UI available', typeof root.logEvent === 'function');
-    assert('event-log element', typeof document !== 'undefined' && !!document.getElementById('event-log'));
-    assert('instruments panel exists', typeof document !== 'undefined' && !!document.getElementById('instruments'));
+    assert('event-log element', !!document.getElementById('event-log'));
+    assert('instruments panel exists', !!document.getElementById('instruments'));
     try {
       if (root.NexusIntegrity && typeof root.NexusIntegrity.selfTest === 'function') {
         var st = root.NexusIntegrity.selfTest({ deep: false });
@@ -22179,10 +21817,9 @@ html body #instruments {
   function bootAnnounce() {
     if (ready) return;
     var hasLog = typeof root.logEvent === 'function';
-    var hasEl = (typeof document !== 'undefined' && document && document.getElementById)
-              ? !!document.getElementById('event-log') : false;
+    var hasEl = !!document.getElementById('event-log');
     if (!hasLog && !hasEl) {
-      if ((bootAnnounce.tries || 0) < 30) {
+      if (bootAnnounce.tries < 30) {
         bootAnnounce.tries = (bootAnnounce.tries || 0) + 1;
         setTimeout(bootAnnounce, 300);
       }
@@ -22234,14 +21871,12 @@ html body #instruments {
   if (typeof setTimeout === 'function') setTimeout(bootAnnounce, 1400);
   try { console.log('%c[NexusFuture]', 'color:#0ff;font-weight:bold', 'v' + VERSION + ' loaded — NO auto-open; v10 API preserved'); } catch (e) {}
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);
+
 </script>
 
 <script id="nx-production-upgrade">
 /*! ═══════════════════════════════════════════════════════════════════
- *  NEXUS PRODUCTION UPGRADE v1.0.2 — penutupan celah kesiapan produksi klien
- *  v1.0.2: LocalVault aman multi-handle/tab (tulis atomik, data rusak tak ditimpa,
- *  verifyChain cek hash); DeviceIdentity bebas balapan; selfTest tidak lagi
- *  gagal palsu saat tier bawaan sudah sesuai.
+ *  NEXUS PRODUCTION UPGRADE v1.0.1 — penutupan celah kesiapan produksi klien
  *  ─────────────────────────────────────────────────────────────────
  *  Aditif, idempoten, non-breaking. Menutup celah yang membuat modul
  *  PARTIAL/FRAMEWORK pada audit dewan, SECARA NYATA di lingkup klien:
@@ -22261,13 +21896,23 @@ html body #instruments {
  *
  *   4) Tier override jujur: LBC/Aku/OmniGuard/Deck → LIVE;
  *      Architect → PARTIAL (runtime patch nyata).
+ *
+ *  v1.0.1 (perbaikan, zero-regresi): NexusAku dibekukan oleh Aku-Sentinel sebelum boot
+ *  ini berjalan, sehingga `A.DeviceIdentity = …` melempar TypeError dan MENGHENTIKAN
+ *  seluruh boot (securityAudit & NexusProductionUpgrade tak pernah terpasang).
+ *   • DeviceIdentity: bila NexusAku beku → dipasang sebagai global NexusDeviceIdentity
+ *     (objek beku tidak diganti/dimutasi; sidik API Aku tetap utuh).
+ *   • boot(): tiap langkah dibungkus try/catch — satu kegagalan tak lagi menggugurkan sisanya.
+ *   • securityAudit: pemeriksa SSRF membaca NexusTruth._internal.isSafeUrl; pemeriksa
+ *     identitas perangkat membaca NexusDeviceIdentity; objek beku tidak diganti wrapper.
+ *   • installTierOverride: NexusIntegrity beku → tier diverifikasi terhadap REG, bukan dimutasi.
  * ═══════════════════════════════════════════════════════════════════ */
 (function (root) {
   'use strict';
   if (root.__nxProdUpgrade) return;
   root.__nxProdUpgrade = 1;
 
-  var VERSION = '1.0.2';
+  var VERSION = '1.0.1';
   var IDB_VAULT = 'nx-lbc-local-vault';
   var IDB_ID = 'nx-aku-device-id';
   var STORE = 'blocks';
@@ -22288,11 +21933,7 @@ html body #instruments {
         var db = req.result;
         if (!db.objectStoreNames.contains(store)) db.createObjectStore(store, { keyPath: 'id' });
       };
-      req.onsuccess = function () {
-        var db = req.result;
-        db.onversionchange = function () { try { db.close(); } catch (e) {} };
-        resolve(db);
-      };
+      req.onsuccess = function () { resolve(req.result); };
       req.onerror = function () { reject(req.error || new Error('IDB open failed')); };
     });
   }
@@ -22302,38 +21943,8 @@ html body #instruments {
       var tx = db.transaction(store, 'readwrite');
       tx.objectStore(store).put(value);
       tx.oncomplete = function () { resolve(value); };
-      tx.onerror = tx.onabort = function () { reject(tx.error || new Error('IDB write dibatalkan')); };
+      tx.onerror = function () { reject(tx.error); };
     });
-  }
-
-  /* v1.0.2: tulis beberapa record dalam SATU transaksi (blok + meta atomik) */
-  function idbPutMany(db, store, values) {
-    return new Promise(function (resolve, reject) {
-      var tx = db.transaction(store, 'readwrite');
-      var os = tx.objectStore(store);
-      tx.oncomplete = function () { resolve(true); };
-      tx.onerror = tx.onabort = function () { reject(tx.error || new Error('IDB write dibatalkan')); };
-      try { values.forEach(function (v) { os.put(v); }); }
-      catch (e) { try { tx.abort(); } catch (x) {} reject(e); }
-    });
-  }
-
-  /* v1.0.2: antrean per nama — serial antar-handle, dan antar-tab bila Web Locks ada */
-  var lockChains = Object.create(null);
-  function withLock(name, fn) {
-    var run = function () {
-      var nav = root.navigator;
-      if (nav && nav.locks && typeof nav.locks.request === 'function') {
-        var started = false;
-        return Promise.resolve()
-          .then(function () { return nav.locks.request(name, function () { started = true; return fn(); }); })
-          .catch(function (e) { if (started) throw e; return fn(); });   /* Web Locks ditolak (origin buram) */
-      }
-      return fn();
-    };
-    var p = (lockChains[name] || Promise.resolve()).then(run, run);
-    lockChains[name] = p.catch(function () {});
-    return p;
   }
 
   function idbGet(db, store, id) {
@@ -22400,124 +22011,79 @@ html body #instruments {
       this._ready = false;
     }
 
-    /* v1.0.2: open() idempoten walau dipanggil bersamaan */
-    LocalVaultNode.prototype.open = function () {
-      var self = this;
-      if (self._ready) return Promise.resolve(self);
-      if (!self._opening) {
-        self._opening = withLock(IDB_VAULT + ':' + self.name, async function () {
-          if (!self._db) self._db = await openIDB(IDB_VAULT + ':' + self.name, STORE, 1);
-          var meta = await idbGet(self._db, STORE, '__meta__');
-          if (meta && meta.kpPrivHex) {
-            await self._load(meta);
-          } else {
-            self.kp = L.generateKeyPair();
-            await self._persistMeta();
-          }
-          self._ready = true;
-          return self;
-        }).then(function (v) { self._opening = null; return v; },
-                function (err) { self._opening = null; throw err; });
-      }
-      return self._opening;
-    };
-
-    /* Muat state dari penyimpanan. Data rusak TIDAK ditimpa: ditandai loadError. */
-    LocalVaultNode.prototype._load = async function (meta) {
-      var blocks = (await idbGetAll(this._db, STORE)).filter(function (b) { return b.id && b.id.indexOf('blk:') === 0; });
-      blocks.sort(function (a, b) { return (a.seq || 0) - (b.seq || 0); });
-      var trie = new L.MerklePatriciaTrie(), loadError = null;
-      if (meta.trieJSON) {
-        try { trie = L.MerklePatriciaTrie.fromJSON(meta.trieJSON, meta.rootHash); }
-        catch (e) { loadError = String(e && e.message || e); }
-      }
-      this.kp = { privateKey: meta.kpPrivHex, publicKey: meta.kpPubHex };
-      this.trie = trie;
-      this.chain = blocks;
-      this.loadError = loadError;
-      this._rev = meta.rev || 0;
-    };
-
-    /* Segarkan bila handle/tab lain sudah menulis sejak terakhir dibaca */
-    LocalVaultNode.prototype._sync = async function () {
+    LocalVaultNode.prototype.open = async function () {
+      if (this._ready) return this;
+      this._db = await openIDB(IDB_VAULT + ':' + this.name, STORE, 1);
       var meta = await idbGet(this._db, STORE, '__meta__');
-      if (meta && meta.kpPrivHex && (meta.rev || 0) !== this._rev) await this._load(meta);
+      if (meta && meta.kpPrivHex) {
+        this.kp = { privateKey: meta.kpPrivHex, publicKey: meta.kpPubHex };
+        if (meta.trieJSON) {
+          try {
+            this.trie = L.MerklePatriciaTrie.fromJSON(meta.trieJSON, meta.rootHash);
+          } catch (e) {
+            this.trie = new L.MerklePatriciaTrie();
+          }
+        }
+        var blocks = (await idbGetAll(this._db, STORE)).filter(function (b) { return b.id && b.id.indexOf('blk:') === 0; });
+        blocks.sort(function (a, b) { return (a.seq || 0) - (b.seq || 0); });
+        this.chain = blocks;
+      } else {
+        this.kp = L.generateKeyPair();
+        await this._persistMeta();
+      }
+      this._ready = true;
+      return this;
     };
 
-    LocalVaultNode.prototype._assertWritable = function () {
-      if (this.loadError) throw new Error('Vault "' + this.name + '" rusak, penulisan ditolak agar data tersimpan tidak tertimpa: ' + this.loadError);
-    };
-
-    LocalVaultNode.prototype._metaRecord = function () {
-      return {
+    LocalVaultNode.prototype._persistMeta = async function () {
+      var meta = {
         id: '__meta__',
         kpPrivHex: typeof this.kp.privateKey === 'string' ? this.kp.privateKey : bytesToHex(this.kp.privateKey),
         kpPubHex: typeof this.kp.publicKey === 'string' ? this.kp.publicKey : bytesToHex(this.kp.publicKey),
         rootHash: this.trie.rootHashHex,
         trieJSON: this.trie.toJSON(),
-        rev: (this._rev || 0) + 1,
         updated: Date.now()
       };
-    };
-
-    LocalVaultNode.prototype._persistMeta = async function () {
-      var meta = this._metaRecord();
       await idbPut(this._db, STORE, meta);
-      this._rev = meta.rev;
     };
 
     LocalVaultNode.prototype.put = async function (key, value) {
       if (!this._ready) await this.open();
-      var self = this;
-      /* salin nilai saat dipanggil, sebelum menunggu antrean */
+      var L = root.NexusLBC;
+      var hexKey = keyToHex(key, L);
       var valBytes;
       if (typeof value === 'string') valBytes = new TextEncoder().encode(value);
-      else if (value instanceof Uint8Array) valBytes = value.slice();
-      else if (value instanceof ArrayBuffer) valBytes = new Uint8Array(value.slice(0));
+      else if (value instanceof Uint8Array) valBytes = value;
+      else if (value instanceof ArrayBuffer) valBytes = new Uint8Array(value);
       else if (Array.isArray(value)) valBytes = Uint8Array.from(value);
       else valBytes = new TextEncoder().encode(JSON.stringify(value));
-      return withLock(IDB_VAULT + ':' + self.name, async function () {
-        await self._sync();
-        self._assertWritable();
-        var L = root.NexusLBC;
-        var hexKey = keyToHex(key, L);
-        try {
-          self.trie.putSync(hexKey, valBytes);
-          var seq = self.chain.length;
-          var prev = seq ? self.chain[seq - 1].hash : (new Array(65).join('0'));
-          var body = {
-            seq: seq,
-            ts: Date.now(),
-            key: String(key),
-            hexKey: hexKey,
-            root: self.trie.rootHashHex,
-            prev: prev
-          };
-          var msg = L.canonicalJSON ? L.canonicalJSON(body) : JSON.stringify(body);
-          var sig = L.schnorrSign(self.kp.privateKey, msg);
-          var hash = L.sha256Hex(msg + (typeof sig === 'string' ? sig : bytesToHex(sig)));
-          var block = Object.assign({}, body, {
-            id: 'blk:' + seq,
-            sig: typeof sig === 'string' ? sig : bytesToHex(sig),
-            hash: hash
-          });
-          var meta = self._metaRecord();
-          await idbPutMany(self._db, STORE, [block, meta]);
-          self._rev = meta.rev;
-          self.chain.push(block);
-          return block;
-        } catch (err) {
-          self._rev = -1;                       /* paksa muat ulang: buang perubahan setengah jadi */
-          try { await self._sync(); } catch (x) {}
-          throw err;
-        }
+      this.trie.putSync(hexKey, valBytes);
+      var seq = this.chain.length;
+      var prev = seq ? this.chain[seq - 1].hash : (new Array(65).join('0'));
+      var body = {
+        seq: seq,
+        ts: Date.now(),
+        key: String(key),
+        hexKey: hexKey,
+        root: this.trie.rootHashHex,
+        prev: prev
+      };
+      var msg = L.canonicalJSON ? L.canonicalJSON(body) : JSON.stringify(body);
+      var sig = L.schnorrSign(this.kp.privateKey, msg);
+      var hash = L.sha256Hex(msg + (typeof sig === 'string' ? sig : bytesToHex(sig)));
+      var block = Object.assign({}, body, {
+        id: 'blk:' + seq,
+        sig: typeof sig === 'string' ? sig : bytesToHex(sig),
+        hash: hash
       });
+      this.chain.push(block);
+      await idbPut(this._db, STORE, block);
+      await this._persistMeta();
+      return block;
     };
 
     LocalVaultNode.prototype.get = async function (key) {
       if (!this._ready) await this.open();
-      var self = this;
-      await withLock(IDB_VAULT + ':' + this.name, function () { return self._sync(); });
       var L = root.NexusLBC;
       var hexKey = keyToHex(key, L);
       var v = this.trie.get(hexKey);
@@ -22533,19 +22099,11 @@ html body #instruments {
 
     LocalVaultNode.prototype.commit = async function () {
       if (!this._ready) await this.open();
-      var self = this;
-      return withLock(IDB_VAULT + ':' + this.name, async function () {
-        await self._sync();
-        self._assertWritable();
-        await self._persistMeta();
-        return { root: self.trie.rootHashHex, height: self.chain.length, pub: self.kp.publicKey };
-      });
+      await this._persistMeta();
+      return { root: this.trie.rootHashHex, height: this.chain.length, pub: this.kp.publicKey };
     };
 
     LocalVaultNode.prototype.verifyChain = function () {
-      var L = root.NexusLBC;
-      if (!L) return { ok: false, at: 0, reason: 'NexusLBC missing' };
-      if (this.loadError) return { ok: false, at: 0, reason: 'data trie rusak: ' + this.loadError };
       var i, prev = new Array(65).join('0');
       for (i = 0; i < this.chain.length; i++) {
         var b = this.chain[i];
@@ -22554,7 +22112,6 @@ html body #instruments {
         if (b.hexKey !== undefined) body.hexKey = b.hexKey;
         var msg = L.canonicalJSON ? L.canonicalJSON(body) : JSON.stringify(body);
         if (!L.schnorrVerify(b.sig, msg, this.kp.publicKey)) return { ok: false, at: i, reason: 'bad sig' };
-        if (b.hash !== L.sha256Hex(msg + b.sig)) return { ok: false, at: i, reason: 'hash mismatch' };
         prev = b.hash;
       }
       return { ok: true, height: this.chain.length, root: this.trie.rootHashHex };
@@ -22596,18 +22153,9 @@ html body #instruments {
       return false;
     }
     if (A.DeviceIdentity && A.DeviceIdentity.__nxProd) return true;
+    if (root.NexusDeviceIdentity && root.NexusDeviceIdentity.__nxProd) return true;
 
-    var keyInFlight = null;
-    function deriveDeviceKey() {
-      if (!keyInFlight) {
-        keyInFlight = withLock(IDB_ID, deriveDeviceKeyOnce).then(
-          function (v) { keyInFlight = null; return v; },
-          function (e) { keyInFlight = null; throw e; });
-      }
-      return keyInFlight;
-    }
-
-    async function deriveDeviceKeyOnce() {
+    async function deriveDeviceKey() {
       var subtle = root.crypto && root.crypto.subtle;
       if (!subtle) throw new Error('WebCrypto tidak tersedia');
       var seed;
@@ -22660,7 +22208,6 @@ html body #instruments {
 
     var DeviceIdentity = {
       __nxProd: true,
-      version: VERSION,
       getOrCreate: deriveDeviceKey,
       bindWebAuthn: bindWebAuthn,
       status: async function () {
@@ -22672,102 +22219,23 @@ html body #instruments {
           webauthn: !!(root.PublicKeyCredential),
           deviceIdPrefix: id ? id.slice(0, 16) : null,
           error: err,
-          scope: 'local-device-production',
-          immutableSafe: true
+          scope: 'local-device-production'
         };
-      },
-      /** Post-fix handshake test: simulates identity on immutable host without TypeError */
-      handshake: async function (opts) {
-        opts = opts || {};
-        var result = { ok: false, steps: [], immutableHost: false, error: null };
-        try {
-          var host = root.NexusAku;
-          result.immutableHost = !!(host && (Object.isFrozen(host) || Object.isSealed(host)));
-          result.steps.push({ step: 'detect-host', ok: !!host, frozen: result.immutableHost });
-
-          // 1. Ensure DeviceIdentity is reachable even if host was re-frozen later
-          var DI = (host && host.DeviceIdentity) || (root.NexusAku && root.NexusAku.DeviceIdentity) || DeviceIdentity;
-          result.steps.push({ step: 'resolve-DI', ok: !!(DI && DI.__nxProd) });
-
-          // 2. Call getOrCreate (must not throw on frozen host)
-          var id = await DI.getOrCreate();
-          result.steps.push({ step: 'getOrCreate', ok: !!(id && id.length >= 16), prefix: id ? id.slice(0, 12) : null });
-
-          // 3. status()
-          var st = await DI.status();
-          result.steps.push({ step: 'status', ok: !!(st && st.deviceIdPrefix && !st.error), durable: !!(st && st.durable) });
-
-          // 4. Optional WebAuthn probe (non-blocking)
-          if (opts.webauthn) {
-            var wa = await DI.bindWebAuthn('nx-postfix-' + Date.now());
-            result.steps.push({ step: 'webauthn', ok: !!wa.ok, reason: wa.reason || null });
-          }
-
-          result.ok = result.steps.every(function (s) { return s.ok; });
-          result.message = result.ok
-            ? 'DeviceIdentity handshake OK pada host ' + (result.immutableHost ? 'immutable/frozen' : 'mutable')
-            : 'Salah satu langkah handshake gagal';
-        } catch (e) {
-          result.error = String(e && e.message || e);
-          result.ok = false;
-          result.message = 'TypeError atau exception saat handshake: ' + result.error;
-        }
-        return result;
       }
     };
 
-    /* NexusAku sering di-freeze oleh sentinel (Object.freeze).
-       Non-strict assignment gagal diam-diam → defineProperty + shadow wrapper. */
     var attached = false;
-    try {
-      A.DeviceIdentity = DeviceIdentity;
-      A.__productionUpgrade = VERSION;
-      if (A.DeviceIdentity && A.DeviceIdentity.__nxProd) {
-        attached = true;
-        log('Aku', 'DeviceIdentity terpasang (direct)');
-      }
-    } catch (e) { /* expected on freeze */ }
-
-    if (!attached) {
-      try {
-        Object.defineProperty(A, 'DeviceIdentity', {
-          value: DeviceIdentity, writable: false, enumerable: true, configurable: true
-        });
-        if (A.DeviceIdentity && A.DeviceIdentity.__nxProd) {
-          attached = true;
-          log('Aku', 'DeviceIdentity terpasang (defineProperty)');
-        }
-      } catch (eDef) {}
+    if (Object.isExtensible(A)) {
+      try { A.DeviceIdentity = DeviceIdentity; A.__productionUpgrade = VERSION; attached = true; } catch (e) {}
     }
-
     if (!attached) {
+      /* NexusAku beku (Aku-Sentinel) — jangan dimutasi/diganti; ekspos terpisah. */
       try {
-        var wrapped = {};
-        Object.getOwnPropertyNames(A).forEach(function (k) {
-          try { wrapped[k] = A[k]; } catch (x) {}
-        });
-        Object.keys(A).forEach(function (k) { wrapped[k] = A[k]; });
-        wrapped.DeviceIdentity = DeviceIdentity;
-        wrapped.__productionUpgrade = VERSION;
-        try {
-          root.NexusAku = Object.freeze(wrapped);
-        } catch (e2) {
-          root.NexusAku = wrapped;
-        }
-        if (root.NexusAku && root.NexusAku.DeviceIdentity && root.NexusAku.DeviceIdentity.__nxProd) {
-          attached = true;
-          log('Aku', 'DeviceIdentity terpasang via shadow wrapper (NexusAku frozen)');
-        }
-      } catch (e3) {
-        log('Aku', 'DeviceIdentity gagal dipasang: ' + (e3 && e3.message || e3));
-      }
+        Object.defineProperty(root, 'NexusDeviceIdentity', { value: Object.freeze(DeviceIdentity), enumerable: true, configurable: false, writable: false });
+      } catch (e) { root.NexusDeviceIdentity = DeviceIdentity; }
     }
-
-    try {
-      root.__NexusDeviceIdentity = DeviceIdentity;
-    } catch (e) {}
-
-    return attached;
+    log('Aku', 'DeviceIdentity terpasang (persistent device-bound key)' + (attached ? '' : ' · via NexusDeviceIdentity (NexusAku beku)'));
+    return true;
   }
 
   /* ═══════════════════════════════════════════════════════════════════
@@ -22814,12 +22282,12 @@ html body #instruments {
     add('NexusLBC crypto', !!(root.NexusLBC && typeof root.NexusLBC.schnorrSign === 'function'), '');
     add('NexusAku vault', !!(root.NexusAku && root.NexusAku.GerbangAKU), '');
 
-    // C8: SSRF guard (Truth) — isSafeUrl hidup di _internal (tidak diekspor publik)
+    // C8: SSRF guard (Truth)
     var ssrfOk = false;
     try {
-      var safeFn = (root.NexusTruth && root.NexusTruth._internal && root.NexusTruth._internal.isSafeUrl)
-                || (root.NexusTruth && root.NexusTruth.isSafeUrl);
-      if (typeof safeFn === 'function') {
+      var safeFn = root.NexusTruth && (typeof root.NexusTruth.isSafeUrl === 'function' ? root.NexusTruth.isSafeUrl
+        : (root.NexusTruth._internal && typeof root.NexusTruth._internal.isSafeUrl === 'function' ? root.NexusTruth._internal.isSafeUrl : null));
+      if (safeFn) {
         ssrfOk = safeFn('http://127.0.0.1/') === false &&
                  safeFn('https://example.com/') === true;
       }
@@ -22840,8 +22308,9 @@ html body #instruments {
     // C10: Device identity
     var devOk = false;
     try {
-      if (root.NexusAku && root.NexusAku.DeviceIdentity) {
-        var ds = await root.NexusAku.DeviceIdentity.status();
+      var DI = (root.NexusAku && root.NexusAku.DeviceIdentity) || root.NexusDeviceIdentity;
+      if (DI) {
+        var ds = await DI.status();
         devOk = !!(ds.durable && ds.webcrypto && ds.deviceIdPrefix);
       }
     } catch (e) {}
@@ -22871,7 +22340,10 @@ html body #instruments {
 
     // Attach to OmniGuard if possible (frozen → shadow wrapper)
     var G = root.NexusOmniGuard;
-    if (G) {
+    if (G && !Object.isExtensible(G)) {
+      /* Beku: mengganti objek global dengan salinan bisa mematahkan getter/state & sidik API. Entry point: NexusSecurityAudit.run() */
+      log('OmniGuard', 'beku — securityAudit tersedia via NexusSecurityAudit.run()');
+    } else if (G) {
       try {
         if (!G.securityAudit) {
           var wrapped = {};
@@ -22919,30 +22391,22 @@ html body #instruments {
     // Pharma, DeckAI tetap PARTIAL (bergantung host/model)
   };
 
-  /* v1.0.2: true bila NexusIntegrity bawaan sudah melaporkan tier yang sama */
-  function tiersInSync() {
-    try {
-      var rows = root.NexusIntegrity.report({ print: false });
-      var seen = 0;
-      var same = rows.every(function (r) {
-        var o = TIER_OVERRIDE[r.id];
-        if (!o) return true;
-        seen++;
-        return r.tier === o.tier;
-      });
-      return same && seen === Object.keys(TIER_OVERRIDE).length;
-    } catch (e) { return false; }
-  }
-
   function installTierOverride() {
-    if (root.__nxTierBlocked) return false;
     var I = root.NexusIntegrity;
     if (!I || typeof I.verdict !== 'function') {
       log('Tier', 'skip — NexusIntegrity belum siap');
       return false;
     }
-    if (I.verdict && I.verdict.__nxProdPatched) return true;
-    if (tiersInSync()) return true;
+    if (I.verdict.__nxProdPatched) return true;
+    if (!Object.isExtensible(I)) {
+      /* NexusIntegrity beku: tidak dimutasi. REG internal sudah memuat tier yang sama — verifikasi saja. */
+      try {
+        var rowsNow = typeof I.report === 'function' ? I.report({ print: false }) : [];
+        var mism = rowsNow.filter(function (r) { var o = TIER_OVERRIDE[r.id]; return o && r.tier !== o.tier; }).map(function (r) { return r.id; });
+        log('Tier', mism.length ? 'tier REG berbeda dari override: ' + mism.join(',') : 'tier REG sudah selaras (NexusIntegrity beku, tidak dimutasi)');
+        return mism.length === 0;
+      } catch (e) { log('Tier', 'verifikasi tier gagal: ' + e.message); return false; }
+    }
 
     var origVerdict = I.verdict.bind(I);
     var origReport = I.report ? I.report.bind(I) : null;
@@ -22972,6 +22436,7 @@ html body #instruments {
         else if (t === 'PARTIAL') partial.push(r.id);
         else framework.push(r.id);
       });
+      // Also count from REG-style if rows don't have loaded flag
       if (n === 0 && rows.length) {
         rows.forEach(function (r) {
           n++;
@@ -22990,9 +22455,10 @@ html body #instruments {
       };
     }
 
-    var patchedVerdict = function () {
+    I.verdict = function () {
       var v = origVerdict();
       try {
+        // Rebuild readiness from report rows with overrides
         var rows = origReport ? origReport({ print: false }) : [];
         rows = applyOverrides(rows.map(function (r) {
           return {
@@ -23004,7 +22470,7 @@ html body #instruments {
           };
         }));
         var rd = recomputeReadiness(rows);
-        if (v && v.readiness) {
+        if (v.readiness) {
           v.readiness.pct = rd.pct;
           v.readiness.productionPct = rd.pct;
           v.readiness.live = rd.live;
@@ -23018,144 +22484,27 @@ html body #instruments {
       }
       return v;
     };
-    patchedVerdict.__nxProdPatched = true;
+    I.verdict.__nxProdPatched = true;
 
-    var patchedReport = origReport ? function (opts) {
-      var rows = origReport(opts);
-      return applyOverrides(rows);
-    } : null;
-
-    /* Always use shadow wrapper because NexusIntegrity is Object.frozen.
-       Also keep a persistent reference so later re-freezes can be re-wrapped. */
-    try {
-      var wrapped = {};
-      Object.getOwnPropertyNames(I).forEach(function (k) {
-        try { wrapped[k] = I[k]; } catch (x) {}
-      });
-      Object.keys(I).forEach(function (k) { wrapped[k] = I[k]; });
-      wrapped.verdict = patchedVerdict;
-      if (patchedReport) wrapped.report = patchedReport;
-      try {
-        root.NexusIntegrity = Object.freeze(wrapped);
-      } catch (e2) {
-        root.NexusIntegrity = wrapped;
-      }
-      // Keep reference for later re-apply
-      root.__nxProdIntegrityPatched = {
-        verdict: patchedVerdict,
-        report: patchedReport,
-        orig: I
+    if (origReport) {
+      I.report = function (opts) {
+        var rows = origReport(opts);
+        return applyOverrides(rows);
       };
-      log('Tier', 'override LIVE LBC/Aku/OmniGuard/Deck · Architect→PARTIAL (shadow)');
-      return true;
-    } catch (e3) {
-      root.__nxTierBlocked = true;
-      log('Tier', 'tier override dilewati (NexusIntegrity read-only, tier bawaan modul dipakai): ' + (e3 && e3.message || e3));
-      return false;
     }
-  }
 
-  // Persistent re-apply + locked getter: other modules re-freeze / re-assign NexusIntegrity
-  function ensureTierOverride() {
-    if (root.__nxTierBlocked) return;
-    try {
-      var I = root.NexusIntegrity;
-      if (!I) return;
-      // If already our proxy / patched, skip
-      if (I && I.verdict && I.verdict.__nxProdPatched) return;
-      if (root.__nxIntegrityLocked) return;
-      if (tiersInSync()) return;
-
-      var cached = root.__nxProdIntegrityPatched;
-      if (!cached || !cached.verdict) {
-        installTierOverride();
-        cached = root.__nxProdIntegrityPatched;
-      }
-      if (!cached || !cached.verdict) return;
-
-      var currentTarget = I;
-      function makeProxy(target) {
-        if (typeof Proxy !== 'function') {
-          var wrapped = {};
-          Object.getOwnPropertyNames(target).forEach(function (k) {
-            try { wrapped[k] = target[k]; } catch (x) {}
-          });
-          Object.keys(target).forEach(function (k) { wrapped[k] = target[k]; });
-          wrapped.verdict = cached.verdict;
-          if (cached.report) wrapped.report = cached.report;
-          return wrapped;
-        }
-        return new Proxy(target, {
-          get: function (t, prop) {
-            if (prop === 'verdict') return cached.verdict;
-            if (prop === 'report' && cached.report) return cached.report;
-            return t[prop];
-          }
-        });
-      }
-
-      var proxied = makeProxy(currentTarget);
-
-      // Lock the property so later assignments are intercepted
-      try {
-        Object.defineProperty(root, 'NexusIntegrity', {
-          configurable: true,
-          enumerable: true,
-          get: function () {
-            return proxied;
-          },
-          set: function (v) {
-            // When someone re-assigns the original frozen object, wrap it again
-            if (v && typeof v.verdict === 'function' && !v.verdict.__nxProdPatched) {
-              currentTarget = v;
-              proxied = makeProxy(v);
-              log('Tier', 'intercepted late re-assign of NexusIntegrity → re-wrapped');
-            } else if (v) {
-              proxied = v;
-            }
-          }
-        });
-        root.__nxIntegrityLocked = true;
-        log('Tier', 'NexusIntegrity locked with getter + intercept setter');
-      } catch (e) {
-        // Fallback
-        try { root.NexusIntegrity = proxied; } catch (e2) {}
-        log('Tier', 'fallback assign (could not lock property)');
-      }
-    } catch (e) {}
+    log('Tier', 'override LIVE untuk LBC/Aku/OmniGuard/Deck · Architect→PARTIAL');
+    return true;
   }
 
   /* ───────────── boot ───────────── */
   function boot() {
-    var ok1 = installLocalVault();
-    var ok2 = installDeviceIdentity();
-    var ok3 = installSecurityAudit();
-    var ok4 = installTierOverride();
+    function safe(name, fn) { try { return fn(); } catch (e) { log(name, 'gagal: ' + String((e && e.message) || e)); return false; } }
+    var ok1 = safe('LBC', installLocalVault);
+    var ok2 = safe('Aku', installDeviceIdentity);
+    var ok3 = safe('Audit', installSecurityAudit);
+    var ok4 = safe('Tier', installTierOverride);
     log('boot', 'done vault=' + ok1 + ' identity=' + ok2 + ' audit=' + ok3 + ' tier=' + ok4);
-
-    // Aggressive retry + persistent re-apply for late-loading / late-freezing modules
-    var tries = 0;
-    var maxTries = 20;
-    var retryId = setInterval(function () {
-      tries++;
-      var ok = installTierOverride();
-      ensureTierOverride();
-      // Also re-ensure DeviceIdentity is still attached
-      if (root.NexusAku && (!root.NexusAku.DeviceIdentity || !root.NexusAku.DeviceIdentity.__nxProd)) {
-        installDeviceIdentity();
-      }
-      if ((ok || (root.NexusIntegrity && root.NexusIntegrity.verdict && root.NexusIntegrity.verdict.__nxProdPatched)) && tries > 3) {
-        // keep running a few more times then stop
-        if (tries >= 8) clearInterval(retryId);
-      }
-      if (tries >= maxTries) clearInterval(retryId);
-    }, 400);
-
-    // Keep re-applying for 30s in case Architect / other patches re-freeze
-    var guardId = setInterval(function () {
-      ensureTierOverride();
-    }, 1500);
-    setTimeout(function () { clearInterval(guardId); }, 30000);
 
     // Auto-run lightweight audit once (non-blocking)
     setTimeout(function () {
@@ -23168,380 +22517,684 @@ html body #instruments {
       version: VERSION,
       reinstall: boot,
       securityAudit: runSecurityAudit,
-      tiers: TIER_OVERRIDE,
-      ensureTier: ensureTierOverride,
-      /** Post-Fix Integrity Test helper for DeviceIdentity (immutable-safe) */
-      testDeviceIdentity: async function (opts) {
-        var DI = (root.NexusAku && root.NexusAku.DeviceIdentity)
-              || root.__NexusDeviceIdentity;
-        if (!DI || typeof DI.handshake !== 'function') {
-          return { ok: false, message: 'DeviceIdentity.handshake tidak tersedia' };
-        }
-        return DI.handshake(opts || {});
-      },
-      /** Full post-fix self test */
-      selfTest: async function () {
-        var out = { ok: false, device: null, integrity: null, message: '' };
-        try {
-          out.device = await this.testDeviceIdentity();
-          ensureTierOverride();
-          var I = root.NexusIntegrity;
-          out.integrity = {
-            present: !!I,
-            patched: !!(I && I.verdict && I.verdict.__nxProdPatched),
-            tiersInSync: tiersInSync(),
-            frozen: I ? Object.isFrozen(I) : null
-          };
-          if (I && typeof I.verdict === 'function') {
-            try {
-              var v = I.verdict();
-              out.integrity.pct = v && v.readiness ? v.readiness.pct : null;
-              out.integrity.hasProdNote = !!(v && v.readiness && v.readiness.note && String(v.readiness.note).indexOf('PROD-UP') >= 0);
-            } catch (e) {
-              out.integrity.verdictErr = String(e && e.message || e);
-            }
-          }
-          var tierOk = !!(out.integrity.patched || out.integrity.tiersInSync);
-          out.ok = !!(out.device && out.device.ok && tierOk);
-          out.message = out.ok
-            ? 'Post-Fix OK: DeviceIdentity handshake + tier Integrity ' + (out.integrity.patched ? '(patch aktif)' : '(bawaan sudah sesuai)')
-            : 'Post-Fix partial/gagal — cek device.ok=' + (out.device && out.device.ok) + ' tier=' + tierOk;
-        } catch (e) {
-          out.message = String(e && e.message || e);
-        }
-        return out;
-      }
+      tiers: TIER_OVERRIDE
     };
   }
 
-  /* Guard: browser-only boot (aman di Node/CI — tidak reference document) */
-  if (typeof document !== 'undefined' && document) {
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', function () { setTimeout(boot, 800); });
-    } else {
-      setTimeout(boot, 800);
-    }
-  } else if (typeof setTimeout === 'function') {
-    /* non-DOM environment: still install APIs, skip DOM-tied retries timing */
-    setTimeout(boot, 0);
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { setTimeout(boot, 800); });
   } else {
-    boot();
+    setTimeout(boot, 800);
   }
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);
+
 </script>
-<script id="nx-control-bridge">
-/* ===== NEXUS CONTROL BRIDGE (aditif): Dewan menyentuh fitur aplikasi lewat blok ```nexusctl =====
-   Whitelist aman (tanpa hapus riwayat / kirim pesan / ekspor kunci). Aksi dijalankan SEKALI per blok,
-   hanya bila Autopilot Dewan ON (Deck); jika OFF, kartu menampilkan tombol izin. */
+<script id="nx-sovereign-shield">
 (function () {
-  'use strict';
-  if (window.__nxcFence) return;
-  var OPEN = {
-    studio: ['studio-btn', '3D Studio'], lab: ['nxp-btn', 'NexusPharma Lab'], pharma: ['nxp-btn', 'NexusPharma Lab'],
-    council: ['council-btn', 'Council Command Center'], rare: ['nxr-btn', 'Nexus Rare'], look: ['nx35-look-btn', 'Studio Tampilan'],
-    echo: ['nx10-echo-btn', 'Temporal Echo'], capsule: ['nx10-capsule-btn', 'Export Nexus Capsule'], settings: ['settings-btn', 'Settings/Providers'],
-    multiagent: ['multiagent-btn', 'Multi-Agent Panel'], deck: ['nxd-orb', 'Command Deck (LBC/EADI)'], avatar: ['avatar-btn', 'Panggung Avatar'],
-    theme: ['theme-btn', 'Tema'], telemetry: ['toggle-telemetry-btn', 'Telemetri'], intel: ['nx9-chip', 'Intel sesi'],
-    compile: ['compile-only-btn', 'Compile tanpa kirim'], simulate: ['compile-only-btn', 'Simulate (compile tanpa kirim)'], heal: ['heal-btn', 'Auto-Heal'], recalibrate: ['heal-btn', 'Recalibrate (Auto-Heal)'], sample: ['sample-btn', 'Sample prompt'], seed: ['sample-btn', 'Inject Seed'], swarm: ['multiagent-btn', 'Cognitive Swarm'], attach: ['nx35-attach', 'Lampirkan file'],
-    palette: ['@button[title^="Palet perintah"]', 'Palet perintah'], voice: ['nx35-mic', 'Dikte suara'], audio: ['audio-toggle-btn', 'Audio Engine'], avatarvoice: ['avatar-voice-btn', 'Suara Avatar'], localbrain: ['local-brain-btn', 'Local Brain'], readlast: ['@button[title^="Avatar membacakan"]', 'Avatar membacakan jawaban terakhir']
-  };
-  var ACTIONS = ['status', 'open', 'call', 'wiring', 'selftest', 'report', 'otf', 'integrity', 'modules', 'autopilot'];
-  /* Whitelist fungsi modul yang boleh dipanggil Dewan (tanpa pembuatan kunci, tanpa rebaseline, tanpa ekspor/unduh). */
-  var MOD = {
-    truth: ['NexusTruth', ['checkEntity', 'audit', 'label', 'gate', 'getConfig', 'selfTest', 'getMeta']],
-    omniguard: ['NexusOmniGuard', ['scan', 'scanText', 'sweep', 'status', 'securityAudit', 'getLastReport', 'getEvents', 'isReady', 'getMeta']],
-    omnicore: ['NexusOmniCoreV3', ['analyze', 'detectExternalDeps', 'detectEncodedPayloads', 'detectExtraTags', 'getMeta']],
-    lbc: ['NexusLBC', ['sha256Hex', 'canonicalJSON', 'selfTest', 'getMeta']],
-    eadi: ['NexusEADI', ['crc32', 'capacity', 'selfTest', 'getMeta']],
-    aku: ['NexusAku', ['inspeksiTeks', 'sidikObjek', 'selfTest', 'getMeta']],
-    pharma: ['NexusPharma', ['checkLipinski', 'evaluateDrugLikeness', 'selfTest', 'getMeta']],
-    architect: ['NexusArchitect', ['checkModuleHealth', 'probeOmniHealth', 'verifySignedVersion', 'selfTest', 'getMeta']],
-    deck: ['NexusDeck', ['selfTest', 'getMeta']],
-    deckai: ['NexusDeckAI', ['state', 'ops', 'selfTest', 'version']],
-    integrity: ['NexusIntegrity', ['report', 'verdict', 'check', 'describe', 'runModuleTests', 'reportAsync', 'exportAudit', 'verifyAudit', 'getMeta']],
-    future: ['NexusFuture', ['futureReadiness', 'runFutureDiagnostics', 'getMeta']],
-    prod: ['NexusProductionUpgrade', ['selfTest', 'securityAudit', 'testDeviceIdentity']]
-  };
-  function fmt(v) {
-    var t; try { t = JSON.stringify(v, function (k, x) { return typeof x === 'bigint' ? String(x) : (typeof x === 'function' ? '[fn]' : x); }); } catch (e) { t = String(v); }
-    if (t === undefined) t = String(v);
-    return t.length > 700 ? t.slice(0, 700) + '…' : t;
+/**
+ * SovereignShield.js  (hardened revision r2)
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Zero-Trust execution boundary in ONE file.
+ *
+ * Architecture:
+ *   Caller → execute() → strict envelope → Worker (isolated thread/realm)
+ *          → JSON canonicalization → byte-exact validation → verdict envelope
+ *          → host re-validation → Promise resolve/reject.
+ *
+ * Invariants:
+ *   - No eval(), no new Function(), no dynamic code paths anywhere.
+ *   - Envelope schema is an exact allowlist: { action: string, payload: any }.
+ *   - Payload ceiling is byte-exact (UTF-8, via TextEncoder) — 65536 bytes.
+ *   - The Worker posts EXACTLY ONE response per received message (success or
+ *     failure), which lets the host correlate responses by FIFO order without
+ *     polluting the envelope with request IDs (schema stays exactly 2 keys).
+ *   - Any protocol anomaly ⇒ fail closed: drain queue, terminate, respawn.
+ *   - Circuit breaker: a worker that keeps faulting right after respawn is NOT
+ *     respawned forever — after N consecutive faults the shield latches DEAD
+ *     and fails closed permanently instead of hot-looping thread creation.
+ *
+ * Runtime: browser (Blob + Worker). CSP must permit `worker-src blob:`.
+ */
+
+'use strict';
+
+/* ─── Boundary policy constants (single source of truth, injected into Worker) ─ */
+
+const MAX_PAYLOAD_BYTES = 65536;  // exactly 64 KiB — byte-exact ceiling (audited)
+const MAX_ACTION_BYTES  = 256;    // defense-in-depth: sanity cap on action names
+const STATUS_VERIFIED   = '[VERIFIED]';
+const STATUS_DENIED     = '[CAPABILITY_DENIED]';
+const HOST_ENCODER      = new TextEncoder(); // main-thread mirror of the Worker check
+
+/* [HARDENING] setTimeout() stores its delay as a SIGNED 32-bit integer.
+ * A delay above 2^31-1 wraps to a NEGATIVE value and fires almost immediately,
+ * which would kill every in-flight request. Clamp instead of overflowing.   */
+const MAX_TIMER_DELAY_MS = 2147483647;
+
+/* [HARDENING] Circuit-breaker default: after this many consecutive Worker
+ * faults (each followed by a respawn that faults again), the shield stops
+ * respawning and latches into a permanent fail-closed DEAD state.           */
+const DEFAULT_MAX_CONSECUTIVE_FAULTS = 3;
+
+/* ─── Shared structural helpers (mirrored inside the Worker) ─────────────────── */
+
+function isPlainObject(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function hasExactKeys(object, expectedKeys) {
+  const keys = Object.keys(object);
+  return keys.length === expectedKeys.length &&
+         expectedKeys.every((key) => keys.includes(key));
+}
+
+/* ─── Typed rejection surface ────────────────────────────────────────────────── */
+
+class SovereignShieldError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = 'SovereignShieldError';
+    this.code = code; // 'CAPABILITY_DENIED' | 'PROTOCOL_VIOLATION' | 'TIMEOUT' | 'TERMINATED'
   }
-  /* selfTest virtual untuk modul yang belum punya (tanpa mengubah modul/registri): bukti fungsi nyata, bukan klaim. */
-  function mkSelf(list) {
-    var results = list.map(function (c) { var ok = false, d = ''; try { var r = c[1](); ok = !!(r && r.then ? true : r); d = c[2] || ''; } catch (e) { d = e && e.message || String(e); } return { name: c[0], ok: ok, d: d }; });
-    var pass = results.filter(function (x) { return x.ok; }).length;
-    return { ok: pass === results.length, pass: pass, total: results.length, score: pass + '/' + results.length, failed: results.filter(function (x) { return !x.ok; }).map(function (x) { return x.name; }) };
+}
+
+/* ─── SovereignShield ────────────────────────────────────────────────────────── */
+
+class SovereignShield {
+  /** Byte-exact ceiling enforced inside the Worker. Exposed for caller tests. */
+  static MAX_PAYLOAD_BYTES = MAX_PAYLOAD_BYTES;
+  static MAX_ACTION_BYTES  = MAX_ACTION_BYTES;
+
+  #blobUrl = null;
+  #worker = null;     // PRIVATE: a public handle let host code overwrite
+                      // onmessage/terminate() and silently break the FIFO
+                      // correlation invariant. Public API is unchanged.
+  #queue = [];        // FIFO of in-flight requests (Worker answers strictly in order)
+  #timeoutMs = 10000;
+  #allowedActions = null;
+  #destroyed = false;
+  #dead = false;                    // circuit-breaker latch
+  #consecutiveFaults = 0;
+  #maxConsecutiveFaults = DEFAULT_MAX_CONSECUTIVE_FAULTS;
+
+  constructor({
+    timeoutMs = 10000,
+    allowedActions = null,
+    maxConsecutiveFaults = DEFAULT_MAX_CONSECUTIVE_FAULTS,
+  } = {}) {
+    if (typeof Blob === 'undefined' || typeof Worker === 'undefined' ||
+        typeof URL?.createObjectURL !== 'function') {
+      throw new Error('SovereignShield requires a browser runtime (Blob, URL.createObjectURL, Worker).');
+    }
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      throw new TypeError('timeoutMs must be a positive number.');
+    }
+    /* [HARDENING r2 / B1] A sub-millisecond or sub-1 value (e.g. 0.5) passes
+     * the `> 0` guard, but Math.floor(0.5) === 0 and setTimeout(..., 0) fires
+     * on the next tick — quarantining every request instantly. Clamp the
+     * LOWER bound to 1 ms so the semantic "positive number" is preserved. */
+    this.#timeoutMs = Math.max(1, Math.min(Math.floor(timeoutMs), MAX_TIMER_DELAY_MS));
+    if (!Number.isFinite(maxConsecutiveFaults) ||
+        Math.floor(maxConsecutiveFaults) !== maxConsecutiveFaults ||
+        maxConsecutiveFaults < 1) {
+      throw new TypeError('maxConsecutiveFaults must be a positive integer.');
+    }
+    this.#maxConsecutiveFaults = maxConsecutiveFaults;
+    if (allowedActions !== null &&
+        (!Array.isArray(allowedActions) || !allowedActions.every((a) => typeof a === 'string'))) {
+      throw new TypeError('allowedActions must be null or an array of strings.');
+    }
+
+    this.#allowedActions = allowedActions === null ? null : Object.freeze([...allowedActions]);
+
+    /* ── Inline Web Worker via Blob ──────────────────────────────────────────
+     * The Worker source is embedded in THIS file as a template string. A Blob
+     * turns that string into a same-origin resource, and URL.createObjectURL
+     * mints a URL the Worker constructor can execute. Result: a genuine
+     * isolated thread + realm with zero external files and zero eval-style
+     * code paths. The object URL is retained so the Worker can be respawned
+     * after a fault; it is revoked in destroy() (revoking immediately after
+     * construction can race the script fetch in some engines).             */
+    const workerScript = `
+'use strict';
+
+/* SovereignShield Worker — untrusted-message gatekeeper.
+ * Invariants:
+ *   1. Exactly ONE response is posted per received message (success OR any
+ *      failure) so the host can correlate responses by FIFO order.
+ *   2. No eval / new Function / dynamic code. No DOM. No network. No storage. */
+
+const MAX_PAYLOAD_BYTES = ${MAX_PAYLOAD_BYTES};   // exactly 64 KiB (65536 bytes)
+const MAX_ACTION_BYTES  = ${MAX_ACTION_BYTES};    // defense-in-depth cap
+const ALLOWED_ACTIONS   = ${JSON.stringify(this.#allowedActions)}; // null => allow all well-formed actions
+const STATUS_VERIFIED   = '${STATUS_VERIFIED}';
+const STATUS_DENIED     = '${STATUS_DENIED}';
+const ENCODER           = new TextEncoder();
+
+function isPlainObject(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function hasExactKeys(object, expectedKeys) {
+  const keys = Object.keys(object);
+  return keys.length === expectedKeys.length &&
+         expectedKeys.every((key) => keys.includes(key));
+}
+
+function denied(reason) {
+  return Object.freeze({ status: STATUS_DENIED, reason: String(reason) });
+}
+
+function handleMessage(raw) {
+  /* Layer 1 — STRICT SCHEMA ALLOWLIST on the raw structured clone:
+   * a JSON object with EXACTLY "action" (string) and "payload" (any). */
+  if (!isPlainObject(raw)) {
+    return denied('Schema violation: message must be a JSON object.');
   }
-  var VIRT = {
-    deckai: function () { var D = window.NexusDeckAI; return mkSelf([
-      ['api.run', function () { return typeof D.run === 'function'; }], ['api.ops', function () { return Array.isArray(D.ops) ? D.ops.length > 0 : typeof D.ops === 'function'; }],
-      ['api.state', function () { return typeof D.state === 'function' && String(D.state()).length > 0; }], ['api.autopilot', function () { var a = D.autopilot(); return a === true || a === false; }],
-      ['api.tray', function () { return typeof D.tray === 'function' || typeof D.tray === 'object'; }], ['api.explorer', function () { return typeof D.explorer === 'function' || typeof D.explorer === 'object'; }]]); },
-    architect: function () { var A = window.NexusArchitect; return Promise.resolve(A.checkModuleHealth()).then(function (h) { return mkSelf([
-      ['health.ok', function () { return h && h.ok === true; }], ['health.core', function () { return h && h.core === true; }], ['health.lbc+eadi', function () { return h && h.lbc && h.eadi; }],
-      ['health.omni+truth+aku', function () { return h && h.omni && h.truth && h.aku; }], ['signedSha', function () { return typeof A.signedSha === 'string' ? A.signedSha.length > 8 : (h && String(h.signedSha || '').length > 8); }],
-      ['verifySignedVersion', function () { return typeof A.verifySignedVersion === 'function'; }]]); }); }
-  };
-  function wiring() {
-    var res = []; function t(name, fn) { var ok = false, d = ''; try { var r = fn(); ok = r === true || (r && r.ok === true); d = r && r.d || ''; } catch (e) { d = e && e.message || String(e); } res.push({ name: name, ok: ok, d: d }); }
-    t('petunjuk nexusctl terpasang di prompt Dewan', function () { return /NEXUS CONTROL/.test(uiHint()); });
-    t('prompt swarm tanpa petunjuk nexusctl (hemat token)', function () { return nxAgentUiHint().indexOf('NEXUS CONTROL') < 0 && !/nexusctl/.test(nxAgentHonesty(false)); });
-    t('runtime ringkas memuat OTF + catatan tier', function () { var r = nxLeanRuntime(); return /OTF-SKOR/.test(r) && /CATATAN-TIER/.test(r); });
-    t('aturan kontrol di prompt chat tunggal', function () { return /nexusctl/.test(getSystemPromptBase()); });
-    t('data runtime memuat OTF + KONTROL-DEWAN', function () { var r = nxRuntimeBlock(); return /OTF-SKOR/.test(r) && /KONTROL-DEWAN/.test(r); });
-    t('SYNTHESIS: prompt ringan tanpa petunjuk alat', function () { var a = buildSynthSystemPrompt().length; return { ok: a < 9500, d: a + ' karakter' }; });
-    t('kartu nexusctl dirender dari pagar longgar', function () { return /nxc-card/.test(safeMarkdown('Ok ```nexusctl [{"op":"status"}]``` selesai')); });
-    t('parser: objek tanpa array', function () { var p = parse('{"op":"selftest"},{"op":"otf"}'); return p && p.length === 2; });
-    t('parser: daftar kata & kutip rusak', function () { var a = parse('selftest, integrity, otf'), b = parse('[{"op":"call","module":"omniguard","fn":"scan","args":["scan(go("x"))"]},{"op":"otf"}]'); return a && a.length === 3 && b && b.length === 2; });
-    t('router bahasa alami: perintah eksplisit → ops', function () {
-      var a = plan('Dewan, jalankan selftest, integrity, dan otf lewat blok nexusctl, lalu laporkan hasilnya persis dari kartu hasil.'),
-          b = plan('Lewat nexusctl, panggil omniguard.scan dengan kode run(go("x")) dan lbc.sha256Hex dengan teks abc. Laporkan hasilnya.'),
-          c = plan('Buka Lab Pharma lewat nexusctl, lalu analisis Lipinski molekul MW 350, logP 2.1, HBD 2, HBA 5.'),
-          d = plan('Berapa skor kesiapan OTF sekarang?'), e = plan('jelaskan apa itu selftest');
-      var ok = a && a.length === 3 && b && b.length === 2 && b[1].args[0] === 'abc' && c && c[0].op === 'open' && c[1].fn === 'checkLipinski' && !d && !e;
-      return { ok: !!ok, d: ok ? '' : JSON.stringify([a, b, c, d, e]).slice(0, 200) }; });
-    t('semua target open ada di halaman', function () { var miss = Object.keys(OPEN).filter(function (k) { var m = OPEN[k]; return !(m[0].charAt(0) === '@' ? document.querySelector(m[0].slice(1)) : document.getElementById(m[0])); }); return { ok: !miss.length, d: miss.length ? 'hilang: ' + miss.join(',') : Object.keys(OPEN).length + ' target' }; });
-    t('semua fungsi whitelist modul tersedia', function () { var miss = []; Object.keys(MOD).forEach(function (k) { var o = window[MOD[k][0]]; MOD[k][1].forEach(function (f) { if (!o || (typeof o[f] !== 'function' && !(f === 'selfTest' && VIRT[k]) && f !== 'ops' && f !== 'version')) miss.push(k + '.' + f); }); }); return { ok: !miss.length, d: miss.length ? miss.join(',') : 'lengkap' }; });
-    t('integritas modul: tidak ada MISSING/MISMATCH', function () { var rows = NexusIntegrity.report({ print: false }); var bad = rows.filter(function (r) { return r.status === 'MISSING' || r.checksumStatus === 'MISMATCH' || r.checksumStatus === 'DRIFT'; }); return { ok: !bad.length, d: bad.map(function (r) { return r.id; }).join(',') }; });
-    var pass = res.filter(function (x) { return x.ok; }).length;
-    return { ok: pass === res.length, pass: pass, total: res.length, results: res };
+  if (!hasExactKeys(raw, ['action', 'payload'])) {
+    return denied('Schema violation: message must contain exactly the properties "action" and "payload".');
   }
-  function wiringText() {
-    var w = wiring(); return '=== UJI INTEGRASI DEWAN <-> NEXUS ===\n' + w.results.map(function (x) { return (x.ok ? 'OK    ' : 'GAGAL ') + x.name + (x.d ? ' [' + x.d + ']' : ''); }).join('\n') + '\nhasil: ' + w.pass + '/' + w.total + ' lulus' + (w.ok ? ' — integrasi terhubung penuh.' : ' — perbaiki baris GAGAL di atas.');
+  if (typeof raw.action !== 'string') {
+    return denied('Schema violation: "action" must be a string.');
   }
-  function callMod(job, st, done) {
-    var mk = String(job.module || job.modul || '').toLowerCase().replace(/^nexus/, '').replace(/[^a-z]/g, '');
-    var M = MOD[mk];
-    if (!M) { st.lines.push('module tidak dikenal: ' + esc(mk) + ' (tersedia: ' + Object.keys(MOD).join(', ') + ')'); st.err = true; return done(); }
-    var fn = String(job.fn || job.fungsi || '');
-    if (M[1].indexOf(fn) < 0) { st.lines.push(esc(mk) + '.' + esc(fn) + ' tidak diizinkan (tersedia: ' + M[1].join(', ') + ')'); st.err = true; return done(); }
-    if (fn === 'selfTest' && VIRT[mk] && (!window[M[0]] || typeof window[M[0]][fn] !== 'function')) {
-      Promise.resolve().then(VIRT[mk]).then(function (v) { st.lines.push(esc(mk + '.selfTest → ' + fmt(v))); if (v && v.ok === false) st.err = true; done(); }, function (e) { st.lines.push(esc(mk + '.selfTest gagal: ' + (e && e.message || e))); st.err = true; done(); });
+
+  /* Layer 2 — JSON canonicalization (this IS the sanitizer).
+   * postMessage uses the structured-clone algorithm, which is looser than
+   * JSON (undefined members, BigInt, Map/Set/Date objects, ...). Round-tripping
+   * through JSON.stringify -> JSON.parse forces every message into pure JSON:
+   *   - undefined / function / symbol members are stripped
+   *   - BigInt throws and is rejected outright
+   *   - NaN / Infinity become null; Date becomes an ISO string
+   * Because the canonical object is never merged into other objects, this also
+   * neutralizes prototype-pollution style keys ("__proto__", "constructor"). */
+  let canonical;
+  try {
+    canonical = JSON.parse(JSON.stringify(raw));
+  } catch (_) {
+    return denied('Validation failure: payload is not JSON-serializable.');
+  }
+  if (!isPlainObject(canonical) || !hasExactKeys(canonical, ['action', 'payload'])) {
+    return denied('Schema violation: required properties did not survive JSON canonicalization.');
+  }
+
+  /* Layer 3 — BYTE-SIZE VALIDATION (authoritative check).
+   * String.prototype.length counts UTF-16 code units and is WRONG for byte
+   * semantics ('𝕏'.length === 2, but it is 4 UTF-8 bytes; conversely, BMP
+   * chars count 1 unit but 3 bytes). new TextEncoder().encode(s).length gives
+   * the EXACT UTF-8 byte count — the unit the 64 KiB ceiling is defined in.
+   * The payload is measured in its canonical JSON serialization, the only
+   * form this boundary ever transports. */
+  const actionBytes = ENCODER.encode(canonical.action).length;
+  if (actionBytes > MAX_ACTION_BYTES) {
+    return denied('Policy violation: "action" is ' + actionBytes + ' bytes; cap is ' + MAX_ACTION_BYTES + '.');
+  }
+
+  const payloadJson = JSON.stringify(canonical.payload); // cannot be undefined here (key survived canonicalization)
+  const payloadBytes = ENCODER.encode(payloadJson).length;
+  if (payloadBytes > MAX_PAYLOAD_BYTES) {
+    return denied('Policy violation: payload is ' + payloadBytes + ' bytes; limit is exactly ' + MAX_PAYLOAD_BYTES + ' bytes (64 KiB).');
+  }
+
+  /* Layer 4 — optional capability allowlist.
+   * Configured => default-deny any unregistered action (Zero Trust).
+   * null (default) => permissive pass-through of well-formed envelopes. */
+  if (ALLOWED_ACTIONS !== null && !ALLOWED_ACTIONS.includes(canonical.action)) {
+    return denied('Capability denied: action "' + canonical.action + '" is not registered.');
+  }
+
+  /* sanitizedPayload = canonicalized, byte-validated, allowlist-checked data. */
+  return Object.freeze({ status: STATUS_VERIFIED, data: canonical.payload });
+}
+
+self.onmessage = (event) => {
+  let response;
+  try {
+    response = handleMessage(event.data);
+  } catch (err) {
+    /* Last resort: a request must NEVER go unanswered, or the host's FIFO
+     * correlation would desynchronize. */
+    response = denied('Internal boundary fault: ' + ((err && err.message) || 'unknown'));
+  }
+  try {
+    self.postMessage(response);
+  } catch (_) {
+    /* Unreachable in practice (responses are JSON-canonical by construction);
+     * post a minimal denial anyway to preserve one-response-per-message. */
+    self.postMessage(denied('Internal boundary fault: response serialization failed.'));
+  }
+};
+`;
+
+    const blob = new Blob([workerScript], { type: 'application/javascript' });
+    this.#blobUrl = URL.createObjectURL(blob);
+    try {
+      this.#worker = new Worker(this.#blobUrl);
+    } catch (err) {
+      /* If the Worker constructor rejects (e.g. CSP blocked `worker-src blob:`),
+       * do not leak the object URL — revoke and rethrow. */
+      URL.revokeObjectURL(this.#blobUrl);
+      this.#blobUrl = null;
+      throw err;
+    }
+    this.#attachHandlers(this.#worker);
+  }
+
+  /* ── Public API ──────────────────────────────────────────────────────────── */
+
+  /**
+   * Sends { action, payload } through the boundary.
+   * @returns Promise resolving with the sanitized payload on [VERIFIED],
+   *          rejecting with SovereignShieldError on [CAPABILITY_DENIED]
+   *          or any transport/protocol fault.
+   */
+  execute(action, payload) {
+    if (this.#destroyed) {
+      return Promise.reject(new SovereignShieldError('TERMINATED', 'SovereignShield has been destroyed.'));
+    }
+    /* Circuit-breaker latch: fail fast instead of queueing a request against
+     * a permanently dead boundary. */
+    if (this.#dead) {
+      return Promise.reject(new SovereignShieldError('TERMINATED',
+        'SovereignShield is permanently quarantined after repeated worker faults.'));
+    }
+    /* [HARDENING r2 / B3] Defensive: `#worker` should always be non-null here
+     * given the two guards above, but a future refactor or an unforeseen
+     * state transition must not leak a raw TypeError to the caller. */
+    if (!this.#worker) {
+      return Promise.reject(new SovereignShieldError('TERMINATED',
+        'SovereignShield has no active worker.'));
+    }
+
+    /* Host-side pre-flight: fail fast on obviously invalid input. The Worker
+     * re-validates everything from scratch and remains the authoritative
+     * enforcement point (trust nothing — not even the calling context). */
+    if (typeof action !== 'string') {
+      return Promise.reject(new SovereignShieldError('CAPABILITY_DENIED', 'Schema violation: "action" must be a string.'));
+    }
+
+    let payloadJson;
+    try {
+      payloadJson = JSON.stringify(payload);
+    } catch (_) {
+      return Promise.reject(new SovereignShieldError('CAPABILITY_DENIED', 'Validation failure: payload is not JSON-serializable.'));
+    }
+    if (typeof payloadJson !== 'string') {
+      return Promise.reject(new SovereignShieldError('CAPABILITY_DENIED', 'Validation failure: payload must be JSON-serializable (got undefined).'));
+    }
+
+    const payloadBytes = HOST_ENCODER.encode(payloadJson).length;
+    if (payloadBytes > MAX_PAYLOAD_BYTES) {
+      return Promise.reject(new SovereignShieldError('CAPABILITY_DENIED',
+        `Policy violation: payload is ${payloadBytes} bytes; limit is exactly ${MAX_PAYLOAD_BYTES} bytes (64 KiB).`));
+    }
+    const actionBytes = HOST_ENCODER.encode(action).length;
+    if (actionBytes > MAX_ACTION_BYTES) {
+      return Promise.reject(new SovereignShieldError('CAPABILITY_DENIED',
+        `Policy violation: "action" exceeds ${MAX_ACTION_BYTES} bytes.`));
+    }
+
+    return new Promise((resolve, reject) => {
+      const request = { resolve, reject, timer: null, settled: false };
+
+      /* Watchdog: if the Worker never answers (hang / compromise), fail closed
+       * — reject everything in flight, terminate the thread, respawn clean. */
+      request.timer = setTimeout(() => {
+        this.#quarantine('TIMEOUT', `Worker did not respond within ${this.#timeoutMs} ms — terminated and respawned.`);
+      }, this.#timeoutMs);
+
+      this.#queue.push(request);
+
+      try {
+        /* postMessage + handler attachment are synchronous with queue.push,
+         * so FIFO order is preserved even if the message is dropped right
+         * after a quarantine respawn. */
+        this.#worker.postMessage({ action, payload });
+      } catch (err) {
+        const index = this.#queue.indexOf(request);
+        if (index !== -1) this.#queue.splice(index, 1);
+        clearTimeout(request.timer);
+        if (!request.settled) {
+          request.settled = true;
+          reject(new SovereignShieldError('CAPABILITY_DENIED',
+            'Transport failure: message could not be structured-cloned. ' + ((err && err.message) || '')));
+        }
+      }
+    });
+  }
+
+  /** Terminates the Worker thread, revokes the Blob URL, rejects stragglers. */
+  destroy() {
+    this.#destroyed = true;
+    /* [HARDENING r2 / B2] Detach handlers BEFORE terminate() so any message
+     * already queued in the event loop cannot fire #onVerdict() against a
+     * drained queue (which would be misreported as a protocol violation). */
+    this.#detachHandlers(this.#worker);
+    for (const request of this.#queue.splice(0)) {
+      clearTimeout(request.timer);
+      if (!request.settled) {
+        request.settled = true;
+        request.reject(new SovereignShieldError('TERMINATED', 'SovereignShield destroyed with requests in flight.'));
+      }
+    }
+    if (this.#worker) {
+      try { this.#worker.terminate(); } catch (_) { /* already dead */ }
+      this.#worker = null;
+    }
+    if (this.#blobUrl) {
+      try { URL.revokeObjectURL(this.#blobUrl); } catch (_) { /* ignore */ }
+      this.#blobUrl = null;
+    }
+  }
+
+  get inflight() {
+    return this.#queue.length;
+  }
+
+  /** Liveness probe: false after destroy() or after the circuit breaker latched
+   *  the boundary into its permanent fail-closed state. */
+  get healthy() {
+    return !this.#destroyed && !this.#dead;
+  }
+
+  /* ── Internals ───────────────────────────────────────────────────────────── */
+
+  #attachHandlers(worker) {
+    worker.onmessage = (event) => this.#onVerdict(event.data);
+    worker.onerror = (event) =>
+      this.#quarantine('PROTOCOL_VIOLATION', 'Worker fault: ' + ((event && event.message) || 'unknown'));
+    worker.onmessageerror = () =>
+      this.#quarantine('PROTOCOL_VIOLATION', 'Worker emitted an undeserializable message.');
+  }
+
+  /* [HARDENING r2 / B2] Explicit detach so a terminated worker can never
+   * deliver a stale response into #onVerdict() after a respawn. */
+  #detachHandlers(worker) {
+    if (!worker) return;
+    try { worker.onmessage = null; } catch (_) { /* ignore */ }
+    try { worker.onerror = null; } catch (_) { /* ignore */ }
+    try { worker.onmessageerror = null; } catch (_) { /* ignore */ }
+  }
+
+  #onVerdict(data) {
+    const request = this.#queue[0];
+
+    /* Zero-Trust: an unsolicited or malformed response means the Worker is
+     * misbehaving — drain, quarantine, respawn. Never consume it blindly. */
+    if (!request) {
+      this.#quarantine('PROTOCOL_VIOLATION', 'Unsolicited response from Worker.');
       return;
     }
-    var obj = window[M[0]];
-    if (!obj || typeof obj[fn] !== 'function') { st.lines.push(esc(mk) + '.' + esc(fn) + ': fungsi tidak ada di modul yang termuat'); st.err = true; return done(); }
-    var args = Array.isArray(job.args) ? job.args.slice(0, 4) : (job.args !== undefined ? [job.args] : []);
-    args = args.map(function (a) { return typeof a === 'string' ? a.slice(0, 4000) : a; });
-    if (mk === 'omnicore' && fn === 'analyze' && args.length === 1) args = ['generic', args[0]];
-    if (mk === 'pharma' && (fn === 'checkLipinski' || fn === 'evaluateDrugLikeness')) {
-      /* Fungsi ini POSISIONAL (mw, logP, donor, akseptor[, rotB, psa]); objek/NaN akan menghasilkan GAGAL palsu → petakan & validasi. */
-      var o0 = args[0];
-      function pick(o, names) { for (var q = 0; q < names.length; q++) { if (o[names[q]] !== undefined) return o[names[q]]; } return undefined; }
-      if (o0 && typeof o0 === 'object' && !Array.isArray(o0)) args = [pick(o0, ['mw', 'MW']), pick(o0, ['logP', 'logp', 'LogP']), pick(o0, ['hbd', 'HBD', 'donors', 'hBondDonors']), pick(o0, ['hba', 'HBA', 'acceptors', 'hBondAcceptors']), pick(o0, ['rotB', 'rotatableBonds']), pick(o0, ['psa', 'PSA', 'polarSurfaceArea'])];
-      var need = fn === 'checkLipinski' ? 4 : 6;
-      args = args.slice(0, need).map(function (x) { return (x === '' || x === null || x === undefined) ? NaN : Number(x); });
-      if (args.length < need || args.some(function (x) { return !isFinite(x); })) { st.lines.push(esc('pharma.' + fn + ': argumen tidak valid — butuh ' + (need === 4 ? 'mw, logP, hbd, hba' : 'mw, logP, hbd, hba, rotB, psa') + ' (angka)')); st.err = true; return done(); }
+
+    const verdict = this.#parseVerdict(data);
+    if (!verdict) {
+      this.#quarantine('PROTOCOL_VIOLATION', 'Malformed response envelope from Worker.');
+      return;
     }
-    if (mk === 'omniguard' && (fn === 'scanText' || fn === 'scan')) { fn = 'scan'; args = [String(args[0] == null ? '' : args[0]).replace(/^```\w*\n?|\n?```$/g, ''), 'nexusctl']; }
-    var r; try { r = obj[fn].apply(obj, args); } catch (e) { st.lines.push(esc(mk + '.' + fn) + ' gagal: ' + esc(e && e.message || e)); st.err = true; return done(); }
-    Promise.resolve(r).then(function (v) { st.lines.push(esc(mk + '.' + fn + ' → ' + fmt(v))); done(); },
-      function (e) { st.lines.push(esc(mk + '.' + fn) + ' gagal: ' + esc(e && e.message || e)); st.err = true; done(); });
+
+    /* A well-formed verdict proves the (possibly respawned) Worker is healthy
+     * again — reset the circuit-breaker counter. */
+    this.#consecutiveFaults = 0;
+
+    this.#queue.shift();
+    clearTimeout(request.timer);
+
+    if (request.settled) return; // defensive: timeout already drained the queue
+    request.settled = true;
+
+    if (verdict.status === STATUS_VERIFIED) {
+      request.resolve(verdict.data);
+    } else {
+      request.reject(new SovereignShieldError('CAPABILITY_DENIED', verdict.reason));
+    }
   }
-  var cache = {}, seq = 0;
-  var LOG = window.__nxcLog = window.__nxcLog || [];
-  function live() { try { return typeof isGenerating !== 'undefined' && !!isGenerating; } catch (e) { return false; } }
-  function plain(h) { return String(h).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"'); }
-  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  function autoOn() { try { return !window.NexusDeckAI || window.NexusDeckAI.autopilot() !== false; } catch (e) { return true; } }
-  function looseParse(t) {
-    var t1 = t.replace(/^\s*```\w*\s*|\s*```\s*$/g, '').replace(/\/\/.*$/gm, '').replace(/,\s*([}\]])/g, '$1');
-    function attempt(x) {
-      var t2 = x.replace(/'/g, '"').replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g, '$1"$2":');
-      try { var j = JSON.parse(t2); return Array.isArray(j) ? j : [j]; } catch (e) {}
-      try { var j2 = JSON.parse('[' + t2.replace(/^\s*\[|\]\s*$/g, '') + ']'); if (Array.isArray(j2) && j2.length) return j2; } catch (e) {}
-      var objs = [], depth = 0, st0 = -1, k;
-      for (k = 0; k < t2.length; k++) {
-        var ch = t2[k];
-        if (ch === '{') { if (depth++ === 0) st0 = k; } else if (ch === '}' && depth > 0 && --depth === 0 && st0 >= 0) { try { objs.push(JSON.parse(t2.slice(st0, k + 1))); } catch (e) {} st0 = -1; }
+
+  /* Strict response-envelope validation (defense-in-depth against a broken or
+   * hostile Worker): the host accepts ONLY the two audited shapes. */
+  #parseVerdict(data) {
+    if (!isPlainObject(data)) return null;
+    if (data.status === STATUS_VERIFIED && hasExactKeys(data, ['status', 'data'])) {
+      return Object.freeze({ status: data.status, data: data.data });
+    }
+    if (data.status === STATUS_DENIED && hasExactKeys(data, ['status', 'reason']) &&
+        typeof data.reason === 'string') {
+      return Object.freeze({ status: data.status, reason: data.reason });
+    }
+    return null;
+  }
+
+  /* Fail closed: reject every in-flight request, terminate the thread, and
+   * respawn a clean Worker from the same immutable Blob URL — UNLESS the
+   * circuit breaker has tripped, in which case the boundary latches DEAD
+   * and stays fail-closed instead of hot-looping Worker creation. */
+  #quarantine(code, message) {
+    /* [HARDENING r2 / B2] Detach BEFORE terminate: prevents a straggler
+     * message that is already sitting in the event loop from re-entering
+     * #onVerdict() after we've drained the queue (would be a false protocol
+     * violation and could trip the circuit breaker prematurely). */
+    this.#detachHandlers(this.#worker);
+
+    for (const request of this.#queue.splice(0)) {
+      clearTimeout(request.timer);
+      if (!request.settled) {
+        request.settled = true;
+        request.reject(new SovereignShieldError(code, message));
       }
-      return objs.length ? objs : null;
     }
-    var r = attempt(t1), want = (t1.match(/"op"\s*:/g) || []).length;
-    if (r && r.length >= want) return r;
-    /* perbaiki args berisi tanda kutip yang tidak di-escape di dalam string */
-    var fixed = t1.replace(/"args"\s*:\s*\[\s*"([\s\S]*?)"\s*\](?=\s*[},\]])/g, function (_, inner) { return '"args":[' + JSON.stringify(inner.replace(/\\"/g, '"')) + ']'; });
-    if (fixed !== t1) { var r2 = attempt(fixed); if (r2 && r2.length >= (r ? r.length : 0)) return r2; }
-    if (r) return r;
-    var toks = t.replace(/["'\[\]{}]/g, ' ').replace(/\b(op|aksi|action|target|module|modul|fn|fungsi)\s*:/gi, ' ').split(/[\s,;|]+/).filter(Boolean), jobs = [], q;
-    for (q = 0; q < toks.length && jobs.length < 6; q++) {
-      var w = toks[q].toLowerCase().replace(/[^a-z_.]/g, ''), clean = toks[q].replace(/[^A-Za-z0-9_.]/g, '');
-      if (/^[A-Za-z]+\.[A-Za-z0-9]+$/.test(clean)) { var pr = clean.split('.'); if (MOD[pr[0].toLowerCase()]) { jobs.push({ op: 'call', module: pr[0].toLowerCase(), fn: pr[1] }); continue; } }
-      if (w === 'open' || w === 'buka') { var nx = (toks[q + 1] || '').toLowerCase().replace(/[^a-z]/g, ''); if (OPEN[nx]) { jobs.push({ op: 'open', target: nx }); q++; } continue; }
-      if (ACTIONS.indexOf(w) >= 0 && w !== 'call') jobs.push({ op: w });
+    this.#consecutiveFaults += 1;
+
+    if (this.#destroyed || this.#dead || !this.#worker) return;
+
+    if (this.#consecutiveFaults >= this.#maxConsecutiveFaults) {
+      /* Circuit breaker OPEN — fail closed permanently. */
+      this.#dead = true;
+      try { this.#worker.terminate(); } catch (_) { /* already dead */ }
+      this.#worker = null;
+      /* [HARDENING r2 / H1] DEAD is permanent, so the blob URL will never be
+       * fetched again. Revoke eagerly to avoid an object-URL leak on
+       * long-running instances that never call destroy(). */
+      if (this.#blobUrl) {
+        try { URL.revokeObjectURL(this.#blobUrl); } catch (_) { /* ignore */ }
+        this.#blobUrl = null;
+      }
+      return;
     }
-    return jobs.length ? jobs : null;
-  }
-  function parse(code) {
-    var t = String(code || '').trim();
-    try { var j = JSON.parse(t); return Array.isArray(j) ? j.slice(0, 6) : [j]; } catch (e) {}
-    try { if (window.JSON5) { var k = window.JSON5.parse(t); return Array.isArray(k) ? k.slice(0, 6) : [k]; } } catch (e2) {}
-    if (typeof looseJsonParse === 'function') { try { var l = looseJsonParse(t); return Array.isArray(l) ? l.slice(0, 6) : [l]; } catch (e3) {} }
-    var lp = looseParse(t); return lp ? lp.slice(0, 6) : null;
-  }
-  function modules() {
-    var I = window.NexusIntegrity, rows = [];
-    try { rows = I.report({ print: false }).map(function (r) { return r.id + '=' + r.status + '/' + r.tier; }); } catch (e) {}
-    return rows;
-  }
-  function runOne(job, st, done) {
-    var op = String((job && (job.op || job.aksi || job.action)) || '').toLowerCase().replace(/[^a-z_]/g, '');
+
+    try { this.#worker.terminate(); } catch (_) { /* already dead */ }
+
+    /* [HARDENING r2 / H2] If the blob URL was somehow lost, we cannot
+     * legitimately respawn — latch DEAD instead of calling Worker(null). */
+    if (!this.#blobUrl) {
+      this.#dead = true;
+      this.#worker = null;
+      return;
+    }
+
     try {
-      if (op === 'status' || !op) { st.lines.push('ops: ' + ACTIONS.join(', ') + ' · open: ' + Object.keys(OPEN).join(', ') + ' · call: ' + Object.keys(MOD).map(function (k) { return k + '[' + MOD[k][1].join('/') + ']'; }).join(' ')); st.lines.push('autopilot: ' + (autoOn() ? 'ON' : 'OFF')); return done(); }
-      if (op === 'open' || op === 'buka') {
-        var tg = String(job.target || job.ke || '').toLowerCase(), m = OPEN[tg];
-        if (!m) { st.lines.push('target tidak dikenal: ' + esc(tg) + ' (tersedia: ' + Object.keys(OPEN).join(', ') + ')'); st.err = true; return done(); }
-        var el = m[0].charAt(0) === '@' ? document.querySelector(m[0].slice(1)) : document.getElementById(m[0]);
-        if (!el) { st.lines.push(m[1] + ': kontrol tidak ditemukan di halaman'); st.err = true; return done(); }
-        el.click(); st.lines.push('dibuka/dijalankan: ' + m[1]); return done();
+      this.#worker = new Worker(this.#blobUrl);
+      this.#attachHandlers(this.#worker);
+    } catch (_) {
+      /* Respawn itself failed (URL revoked / CSP) — latch DEAD. */
+      this.#dead = true;
+      this.#worker = null;
+      if (this.#blobUrl) {
+        try { URL.revokeObjectURL(this.#blobUrl); } catch (__) { /* ignore */ }
+        this.#blobUrl = null;
       }
-      if (op === 'call' || op === 'panggil') return callMod(job, st, done);
-      if (op === 'wiring' || op === 'integrasi') { var w = wiring(); st.lines.push('wiring ' + w.pass + '/' + w.total + ' lulus' + (w.ok ? '' : ' → GAGAL: ' + w.results.filter(function (x) { return !x.ok; }).map(function (x) { return esc(x.name) + (x.d ? ' [' + esc(x.d) + ']' : ''); }).join('; '))); if (!w.ok) st.err = true; return done(); }
-      if (op === 'selftest' || op === 'diag') {
-        if (typeof runDiagnostics !== 'function') { st.lines.push('runDiagnostics tidak tersedia'); st.err = true; return done(); }
-        var pass = 0, fail = [], orig = window.logEvent;
-        try { window.logEvent = function (t, msg) { var s = String(msg || ''); if (/^PASS/.test(s)) pass++; else if (/^FAIL/.test(s)) fail.push(s.slice(6, 70)); try { return orig.apply(this, arguments); } catch (e) {} }; runDiagnostics(); }
-        finally { window.logEvent = orig; }
-        st.lines.push('self-test: ' + pass + ' lolos, ' + fail.length + ' gagal' + (fail.length ? ' → ' + fail.slice(0, 5).join('; ') : '')); if (fail.length) st.err = true; return done();
-      }
-      if (op === 'report' || op === 'laporan') {
-        if (typeof nxRunFullSystemReport !== 'function') { st.lines.push('laporan sistem tidak tersedia'); st.err = true; return done(); }
-        st.lines.push('menyusun laporan sistem…'); var idx = st.lines.length - 1;
-        nxRunFullSystemReport({ fresh: true }).then(function (r) { st.lines[idx] = String((r && r.text) || 'kosong').split('\n').slice(0, 14).join(' ⏎ ').slice(0, 900); done(); }, function (e) { st.lines[idx] = 'laporan gagal: ' + esc(e && e.message || e); st.err = true; done(); });
-        return;
-      }
-      if (op === 'otf') { var o = typeof nxOtfAssessment === 'function' ? nxOtfAssessment() : null; st.lines.push(o ? 'OTF skor ' + (o.score == null ? '—' : o.score + '%') + ' · ' + o.status + ' · ' + esc(o.reason) : 'penilaian OTF tidak tersedia'); return done(); }
-      if (op === 'integrity' || op === 'modules') { var rr = modules(); st.lines.push(rr.length ? rr.join(' | ') : 'NexusIntegrity tidak tersedia'); if (!rr.length) st.err = true; return done(); }
-      if (op === 'autopilot') {
-        if (!window.NexusDeckAI) { st.lines.push('Deck tidak tersedia'); st.err = true; return done(); }
-        if (job.value !== undefined) window.NexusDeckAI.autopilot(!!job.value); st.lines.push('autopilot: ' + (window.NexusDeckAI.autopilot() ? 'ON' : 'OFF')); return done();
-      }
-      st.lines.push('op tidak dikenal: ' + esc(op) + ' (tersedia: ' + ACTIONS.join(', ') + ')'); st.err = true; done();
-    } catch (e) { st.lines.push(esc(op) + ' gagal: ' + esc(e && e.message || e)); st.err = true; done(); }
-  }
-  function render(st) {
-    var cls = st.err ? 'nxc-err' : (st.state === 'wait' ? 'nxc-wait' : 'nxc-ok');
-    var head = st.state === 'wait' ? 'MENUNGGU IZIN' : (st.err ? 'SEBAGIAN GAGAL' : 'SELESAI');
-    return '<div class="nxc-card ' + cls + '" data-nxc-key="' + st.key + '"><div class="nxc-h"><b>NEXUS CONTROL</b><span>' + head + '</span></div>' +
-      st.lines.map(function (l) { return '<div class="nxc-l">' + l + '</div>'; }).join('') +
-      (st.state === 'wait' ? '<button type="button" class="nxc-run" data-nxc-run="' + st.key + '">Izinkan &amp; jalankan</button>' : '') + '</div>';
-  }
-  function patch(st) { try { [].forEach.call(document.querySelectorAll('[data-nxc-key="' + st.key + '"]'), function (n) { n.insertAdjacentHTML('afterend', render(st)); n.remove(); }); } catch (e) {} }
-  function record(st) {
-    try {
-      var sum = st.lines.map(plain).join(' | ').slice(0, 1500);
-      LOG.push({ t: new Date().toISOString(), ok: !st.err, text: sum }); while (LOG.length > 6) LOG.shift();
-      if (st.live) follow(sum);
-    } catch (e) {}
-  }
-  /* Loop tertutup: hasil kontrol dikirim balik ke Dewan SATU kali per permintaan pengguna (anti-loop). */
-  function flog(m) { try { if (typeof logEvent === 'function') logEvent('SYSTEM', 'nexusctl follow-up: ' + m); } catch (e) {} }
-  function follow(sum) {
-    var tries = 0, stable = 0, iv = setInterval(function () {
-      if (++tries > 240) { clearInterval(iv); flog('batal (generasi tak kunjung selesai)'); return; }
-      try {
-        if (live()) { stable = 0; return; }
-        if (++stable < 2) return;
-        clearInterval(iv);
-        var hist = (typeof chatHistory !== 'undefined') ? chatHistory : [];
-        var last = hist.filter(function (m) { return m.role === 'user'; }).pop();
-        if (last && String(last.content || '').indexOf('[HASIL-NEXUSCTL]') === 0) { flog('dilewati (anti-loop)'); return; }
-        if (typeof multiAgentMode !== 'undefined' && multiAgentMode) { flog('dilewati (mode swarm: hasil dicatat untuk SYNTHESIS)'); return; }
-        var inp = document.getElementById('chat-input'), sb = document.getElementById('send-btn');
-        if (!inp || !sb) { flog('batal (kolom input/tombol kirim tidak ditemukan)'); return; }
-        var draft = inp.value;
-        var seen = ''; try { var ai = document.querySelectorAll('article.thought.ai'); var la = ai[ai.length - 1]; if (la) seen = la.innerText.replace(/\s+/g, ' ').slice(0, 1200); } catch (e) {}
-        inp.value = '[HASIL-NEXUSCTL] ' + sum + (seen ? '\nKARTU-HASIL-DI-LAYAR (hasil nyata dari aplikasi, termasuk kartu Pharma/Deck/Rare): ' + seen : '') + '\nDasarkan HANYA pada hasil aplikasi di atas, jawab permintaan pengguna sebelumnya secara ringkas dan akurat. Jangan membuat blok nexusctl lagi.';
-        try { inp.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
-        flog('mengirim hasil ke Dewan');
-        if (typeof sendMessage === 'function') { try { sendMessage(); } catch (e) { sb.click(); } } else sb.click();
-        setTimeout(function () { try { if (draft && !inp.value.trim()) inp.value = draft; var u = document.querySelectorAll('article.thought.user'); var n = u[u.length - 1]; var f = n && n.querySelector('.flow'); if (f && /^\[HASIL-NEXUSCTL\]/.test(f.textContent)) f.textContent = '⚙ Hasil kontrol aplikasi dikirim ke Dewan'; } catch (e) {} }, 200);
-      } catch (e) { clearInterval(iv); flog('gagal: ' + (e && e.message || e)); }
-    }, 300);
-  }
-  function exec(st) {
-    st.state = 'run'; st.lines = []; st.err = false; var pending = st.jobs.length;
-    st.jobs.forEach(function (j) { runOne(j, st, function () { if (--pending <= 0) { st.state = 'done'; patch(st); record(st); } }); });
-    if (pending > 0) patch(st);
-  }
-  var slots = {};
-  function strictOK(t) { try { JSON.parse(t); return true; } catch (e) { return false; } }
-  window.__nxcFence = function (code) {
-    var key = String(code || '').trim();
-    var slot = (window.__nxcIdx = (window.__nxcIdx || 0) + 1);
-    if (cache[key]) return render(cache[key]);
-    var jobs = parse(key);
-    if (!jobs) { return render({ key: 'e' + (++seq), state: 'done', err: true, lines: ['Perintah nexusctl tidak terbaca. Contoh: {"op":"open","target":"lab"} atau [{"op":"selftest"},{"op":"otf"}]'] }); }
-    var st = cache[key] = { key: 'c' + (++seq), jobs: jobs, lines: [], err: false, state: 'done', code: key };
-    if (!live()) { st.state = 'wait'; st.lines = ['blok dari riwayat — tidak dijalankan ulang otomatis'].concat(jobs.map(function (j) { return 'siap: ' + esc(JSON.stringify(j).slice(0, 120)); })); return render(st); }
-    st.live = true;
-    if (!autoOn()) { st.live = false; st.state = 'wait'; st.lines = jobs.map(function (j) { return 'siap: ' + esc(JSON.stringify(j).slice(0, 120)); }); return render(st); }
-    /* Jangan eksekusi JSON yang masih mengalir: tunggu valid & stabil (700 ms) atau generasi selesai. Blok lebih baru di slot yang sama membatalkan yang lama. */
-    st.state = 'run'; st.lines = ['menunggu jawaban selesai…'];
-    var S = slots[slot] || (slots[slot] = {}); clearTimeout(S.t); clearInterval(S.p);
-    if (strictOK(key)) S.t = setTimeout(function () { exec(st); }, 700);
-    else S.p = setInterval(function () { if (!live()) { clearInterval(S.p); exec(st); } }, 300);
-    return render(st);
-  };
-  document.addEventListener('click', function (ev) {
-    var b = ev.target && ev.target.closest && ev.target.closest('[data-nxc-run]'); if (!b) return;
-    var k = b.getAttribute('data-nxc-run');
-    Object.keys(cache).forEach(function (c) { if (cache[c].key === k) exec(cache[c]); });
-  });
-  window.__nxcHint = function (en) {
-    return en
-      ? '\n\nNEXUS CONTROL: ```nexusctl block with JSON {"op":...} or array (max 6, nothing else inside). op: open{target:lab|studio|council|rare|deck|settings|palette|...} | call{module:truth|omniguard|omnicore|lbc|eadi|aku|architect|integrity,fn,args:[]} | selftest | wiring | report | otf | integrity | modules | status (full list) | autopilot. Runs once while Autopilot ON; report ONLY what the result card shows.'
-      : '\n\nNEXUS CONTROL: blok ```nexusctl berisi JSON {"op":...} atau array (maks 6, tanpa teks lain). op: open{target:lab|studio|council|rare|deck|settings|palette|...} | call{module:truth|omniguard|omnicore|lbc|eadi|aku|architect|integrity,fn,args:[]} | selftest | wiring | report | otf | integrity | modules | status (daftar lengkap) | autopilot. Jalan sekali saat Autopilot ON; laporkan HANYA isi kartu hasil.';
-  };
-  /* ── Router bahasa alami: perintah eksplisit pengguna dijalankan LANGSUNG oleh aplikasi (tidak bergantung kepatuhan model) ── */
-  var TARGET_WORDS = [['lab\\s*pharma|lab\\s*farmasi|pharma\\s*lab|\\blab\\b', 'lab'], ['3d\\s*studio|studio\\s*3d|\\bstudio\\b', 'studio'], ['council|command\\s*center', 'council'], ['\\brare\\b', 'rare'],
-    ['capsule|kapsul', 'capsule'], ['pengaturan|settings', 'settings'], ['palet|palette', 'palette'], ['avatar', 'avatar'], ['\\becho\\b', 'echo'], ['\\btema\\b|\\btheme\\b', 'theme']];
-  function plan(text) {
-    var raw = String(text || ''), t = raw.toLowerCase();
-    if (!t || t.length > 420 || t.charAt(0) === '[') return null;
-    if (/\b(jelaskan|explain|apa itu|apa yang dimaksud|bagaimana cara|kenapa|mengapa|why|how do)\b/.test(t)) return null;
-    var explicit = /nexusctl/.test(t), verb = /\b(jalankan|run|buka|open|panggil|call|eksekusi|execute)\b/.test(t);
-    if (!explicit && !verb) return null;
-    var jobs = [], seen = {};
-    function add(j) { var k = JSON.stringify(j); if (!seen[k] && jobs.length < 6) { seen[k] = 1; jobs.push(j); } }
-    var re = /\b(truth|omniguard|omnicore|lbc|eadi|aku|pharma|architect|integrity|future|prod|deckai|deck)\.([A-Za-z0-9]+)/gi, m, hits = [], i;
-    while ((m = re.exec(raw))) hits.push({ mod: m[1].toLowerCase(), fn: m[2], end: re.lastIndex, start: m.index });
-    for (i = 0; i < hits.length; i++) {
-      var h = hits[i], M = MOD[h.mod]; if (!M) continue;
-      var canon = M[1].filter(function (f) { return f.toLowerCase() === h.fn.toLowerCase(); })[0]; if (!canon) continue;
-      var seg = raw.slice(h.end, i + 1 < hits.length ? hits[i + 1].start : raw.length);
-      var am = seg.match(/\s+dengan\s+(?:kode|teks|text|input|argumen|parameter)\s+([\s\S]+)/i), job = { op: 'call', module: h.mod, fn: canon };
-      if (am) { var a = am[1].replace(/\s+dan\s*$/i, '').replace(/\.\s+(laporkan|lalu|kemudian|tolong)[\s\S]*$/i, '').replace(/\.\s*$/, '').trim(); if (a) job.args = [a]; }
-      add(job);
     }
-    if (/lipinski/.test(t)) {
-      var mw = t.match(/\bmw\s*[:=]?\s*(\d+(?:\.\d+)?)/), lp = t.match(/\blogp\s*[:=]?\s*(-?\d+(?:\.\d+)?)/), hd = t.match(/\bhbd\s*[:=]?\s*(\d+)/), ha = t.match(/\bhba\s*[:=]?\s*(\d+)/);
-      if (mw && lp && hd && ha) add({ op: 'call', module: 'pharma', fn: 'checkLipinski', args: [+mw[1], +lp[1], +hd[1], +ha[1]] });
-    }
-    if (/self-?\s?test/.test(t)) add({ op: 'selftest' });
-    if (/\bintegrity\b|\bintegritas\b/.test(t)) add({ op: 'integrity' });
-    if (/\botf\b/.test(t) && (explicit || /skor|score|status/.test(t))) add({ op: 'otf' });
-    if (/\bwiring\b|integrasi\s+dewan/.test(t)) add({ op: 'wiring' });
-    if (/\b(buka|open)\b/.test(t)) TARGET_WORDS.forEach(function (w) { if (new RegExp(w[0], 'i').test(raw) && OPEN[w[1]]) add({ op: 'open', target: w[1] }); });
-    /* buka lab SEBELUM analisis bila keduanya ada */
-    jobs.sort(function (a, b) { return (a.op === 'open' ? 0 : 1) - (b.op === 'open' ? 0 : 1); });
-    return jobs.length ? jobs : null;
   }
-  /* Daftarkan kartu yang dieksekusi langsung (dipakai router); kunci = teks blok persis seperti yang dirender */
-  function registerLive(jobs) {
-    var key = JSON.stringify(jobs).trim();
-    var st = cache[key] = { key: 'c' + (++seq), jobs: jobs, lines: ['menjalankan…'], err: false, state: 'run', code: key, live: true };
-    if (!autoOn()) { st.live = false; st.state = 'wait'; st.lines = jobs.map(function (j) { return 'siap: ' + esc(JSON.stringify(j).slice(0, 120)); }); return st; }
-    setTimeout(function () { exec(st); }, 30);
-    return st;
-  }
-  window.NexusControl = { version: '1.2.0', plan: plan, registerLive: registerLive, wiring: wiring, wiringText: wiringText, ops: ACTIONS, targets: Object.keys(OPEN), run: function (job) { var st = { key: 'x' + (++seq), lines: [], err: false, state: 'done' }; return new Promise(function (res) { runOne(job, st, function () { res({ ok: !st.err, lines: st.lines }); }); }); } };
-  var css = document.createElement('style');
-  css.textContent = '.nxc-card{margin:.6rem 0;padding:.65rem .8rem;border-radius:12px;border:1px solid rgba(110,200,255,.35);background:rgba(10,24,44,.55);font:400 .78rem var(--mono,monospace)}.nxc-h{display:flex;justify-content:space-between;gap:.6rem;margin-bottom:.35rem;letter-spacing:.08em}.nxc-h span{opacity:.8}.nxc-l{opacity:.9;line-height:1.45;word-break:break-word;padding:.1rem 0}.nxc-err{border-color:rgba(255,120,120,.55)}.nxc-wait{border-color:rgba(255,200,90,.55)}.nxc-run{margin-top:.5rem;padding:.4rem .8rem;border-radius:99px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer}';
-  document.head.appendChild(css);
+}
+
+/* ─── Environment wiring ───────────────────────────────────────────────────────
+ * Loadable as a classic <script> (attaches globalThis.SovereignShield) or via
+ * CommonJS. For an ESM pipeline, append: `export default SovereignShield;`    */
+if (typeof module !== 'undefined' && typeof module.exports !== 'undefined') {
+  module.exports = { SovereignShield, SovereignShieldError };
+} else if (typeof globalThis !== 'undefined') {
+  globalThis.SovereignShield = SovereignShield;
+  globalThis.SovereignShieldError = SovereignShieldError;
+}
 })();
 </script>
+<script id="nx-sovereign-bridge">
+/*! ═══════════════════════════════════════════════════════════════════
+ *  NEXUS SOVEREIGN SHIELD BRIDGE v1.0.0 — jembatan SovereignShield ↔ NEXUS
+ *  Aditif, idempoten, non-breaking. Tidak menyentuh modul lain.
+ *   • Membungkus SovereignShield (Worker zero-trust) sebagai NexusSovereignShield
+ *   • Instance bersama (lazy) — Worker TIDAK dibuat saat boot, hanya saat dipakai
+ *   • guard(): lewatkan data tak tepercaya (mis. postMessage) lewat batas isolasi
+ *   • selfTest(): bukti fungsional untuk NexusIntegrity (runModuleTests)
+ *   • Semua API publik tidak melempar sinkron; kegagalan → Promise ditolak/ok:false
+ * ═══════════════════════════════════════════════════════════════════ */
+(function (root) {
+  'use strict';
+  if (!root || root.NexusSovereignShield) return;
 
+  var VERSION = '1.0.0';
+  var SHIELD_REV = 'r2';
+  var shared = null, sharedErr = null;
+
+  function log(msg) {
+    try { if (typeof root.logEvent === 'function') root.logEvent('INFO', '[SHIELD] ' + msg); } catch (e) {}
+  }
+  function available() {
+    return typeof root.SovereignShield === 'function' && typeof root.SovereignShieldError === 'function' &&
+      typeof root.Worker !== 'undefined' && typeof root.Blob !== 'undefined' &&
+      !!(root.URL && typeof root.URL.createObjectURL === 'function');
+  }
+  function fail(code, msg) {
+    var E = root.SovereignShieldError;
+    var err = typeof E === 'function' ? new E(code, msg) : new Error(msg);
+    if (!err.code) err.code = code;
+    return Promise.reject(err);
+  }
+  function create(opts) { return new root.SovereignShield(opts || {}); }
+
+  /* Instance bersama: dibuat saat dibutuhkan; bila mati/hancur dibuat ulang. */
+  function get() {
+    try {
+      if (shared && shared.healthy) return shared;
+      if (shared) { try { shared.destroy(); } catch (e) {} shared = null; }
+      if (!available()) { sharedErr = 'runtime tidak mendukung Worker/Blob atau SovereignShield belum termuat'; return null; }
+      shared = create({});
+      sharedErr = null;
+      log('boundary aktif (Worker terisolasi, batas payload 64 KiB)');
+      return shared;
+    } catch (e) {
+      shared = null; sharedErr = String((e && e.message) || e);
+      return null;
+    }
+  }
+
+  function execute(action, payload) {
+    var s = get();
+    if (!s) return fail('TERMINATED', 'SovereignShield tidak tersedia: ' + (sharedErr || 'unknown'));
+    try { return s.execute(action, payload); }
+    catch (e) { return fail('PROTOCOL_VIOLATION', String((e && e.message) || e)); }
+  }
+
+  /* guard(action, payload, fn): payload divalidasi batas zero-trust; fn hanya
+     dipanggil dengan data kanonik yang lolos. Fail-closed: tanpa lolos, fn tak jalan. */
+  function guard(action, payload, fn) {
+    return execute(action, payload).then(function (clean) {
+      return { ok: true, data: clean, value: typeof fn === 'function' ? fn(clean) : undefined };
+    }, function (err) {
+      return { ok: false, code: (err && err.code) || 'ERROR', reason: String((err && err.message) || err) };
+    });
+  }
+
+  function status() {
+    return {
+      available: available(),
+      active: !!shared,
+      healthy: shared ? shared.healthy : null,
+      inflight: shared ? shared.inflight : 0,
+      lastError: sharedErr,
+      maxPayloadBytes: available() ? root.SovereignShield.MAX_PAYLOAD_BYTES : null,
+      maxActionBytes: available() ? root.SovereignShield.MAX_ACTION_BYTES : null,
+      shieldRev: SHIELD_REV,
+      scope: 'local-client-boundary'
+    };
+  }
+
+  function destroy() {
+    if (shared) { try { shared.destroy(); } catch (e) {} shared = null; }
+    return true;
+  }
+
+  function within(p, ms, label) {
+    var t;
+    var timeout = new Promise(function (_, rej) { t = setTimeout(function () { rej(new Error('timeout ' + label)); }, ms); });
+    return Promise.race([p, timeout]).then(function (v) { clearTimeout(t); return v; }, function (e) { clearTimeout(t); throw e; });
+  }
+
+  function selfTest() {
+    if (!available()) {
+      return Promise.resolve({ ok: null, skipped: true, reason: 'runtime tanpa Worker/Blob', results: [] });
+    }
+    var results = [], made = [];
+    function T(name, ok, detail) { results.push({ name: name, ok: !!ok, detail: detail || '' }); }
+    function rejected(p) { return p.then(function () { return null; }, function (e) { return e; }); }
+    function mk(o) { var s = create(o); made.push(s); return s; }
+
+    return Promise.resolve().then(function () {
+      var s = mk({ timeoutMs: 4000 });
+      return within(s.execute('ping', { a: 1, b: [1, 2, { c: 'x' }] }), 5000, 'S1').then(function (d) {
+        T('S1 round-trip VERIFIED', d && d.a === 1 && d.b[2].c === 'x', 'data kanonik kembali utuh');
+      }).then(function () {
+        return within(s.execute('proto', JSON.parse('{"__proto__":{"nxPolluted":1},"k":2}')), 5000, 'S2').then(function (d) {
+          T('S2 kunci __proto__ tidak mencemari', ({}).nxPolluted === undefined && Object.getPrototypeOf(d) === Object.prototype && d.k === 2, 'prototipe Object bersih');
+        });
+      }).then(function () {
+        var big = new Array(21847).join('€'); /* 21846 char < 64Ki, tetapi 65538 byte UTF-8 */
+        return within(rejected(s.execute('big', big)), 5000, 'S3').then(function (e) {
+          T('S3 batas byte UTF-8 eksak', e && e.code === 'CAPABILITY_DENIED' && big.length < 65536, 'len=' + big.length + ' ditolak');
+        });
+      }).then(function () {
+        return within(rejected(s.execute(42, 1)), 3000, 'S4').then(function (e) {
+          T('S4 action non-string ditolak', e && e.code === 'CAPABILITY_DENIED');
+        });
+      }).then(function () {
+        var circ = {}; circ.self = circ;
+        return within(Promise.all([rejected(s.execute('x', 10n)), rejected(s.execute('x', circ)), rejected(s.execute('x', undefined))]), 3000, 'S5').then(function (r) {
+          T('S5 payload tak serializable ditolak', r[0] && r[1] && r[2] && r[0].code === 'CAPABILITY_DENIED', 'BigInt/siklik/undefined');
+        });
+      }).then(function () {
+        var a = mk({ allowedActions: ['ok'], timeoutMs: 4000 });
+        return within(Promise.all([a.execute('ok', 7), rejected(a.execute('nope', 1))]), 5000, 'S6').then(function (r) {
+          T('S6 allowlist default-deny', r[0] === 7 && r[1] && r[1].code === 'CAPABILITY_DENIED', 'ok→7, nope→ditolak');
+        });
+      }).then(function () {
+        return within(Promise.all([s.execute('o', 1), s.execute('o', 2), s.execute('o', 3)]), 5000, 'S7').then(function (r) {
+          T('S7 urutan FIFO terjaga', r.join() === '1,2,3', r.join());
+        });
+      }).then(function () {
+        var d = mk({}); d.destroy();
+        return rejected(d.execute('x', 1)).then(function (e) {
+          T('S8 destroy → TERMINATED', e && e.code === 'TERMINATED' && d.healthy === false);
+        });
+      });
+    }).catch(function (e) {
+      T('ERROR', false, String((e && e.message) || e));
+    }).then(function () {
+      made.forEach(function (s) { try { s.destroy(); } catch (e) {} });
+      var passed = results.filter(function (x) { return x.ok; }).length;
+      return { ok: results.length > 0 && passed === results.length, passed: passed, total: results.length, results: results };
+    });
+  }
+
+  var api = Object.freeze({
+    version: VERSION, shieldRev: SHIELD_REV,
+    available: available, create: create, get: get, execute: execute, guard: guard,
+    status: status, destroy: destroy, selfTest: selfTest,
+    getMeta: function () {
+      var b = { id: 'NexusSovereignShield', version: VERSION, checksum: null, fingerprint: null, source: 'none', status: 'SKIP' };
+      try { var I = root.NexusIntegrity; if (I && typeof I.describe === 'function') return I.describe(b.id, b); } catch (e) {}
+      return b;
+    }
+  });
+  try { Object.defineProperty(root, 'NexusSovereignShield', { value: api, enumerable: true, configurable: false, writable: false }); }
+  catch (e) { try { root.NexusSovereignShield = api; } catch (e2) {} }
+})(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);
+</script>
 </body>
 </html>

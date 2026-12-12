@@ -1,4 +1,3 @@
-
 /*! ═══════════════════════════════════════════════════════════════════
  *  NEXUS FUTURE HARDENING v1.3.2 — Additive Future Layer
  *  ZERO REGRESSION: no auto-open panel; merge v10 API (refreshDna/exportCapsule)
@@ -152,8 +151,8 @@
     assert('NexusAku present', !!root.NexusAku);
     assert('WebCrypto.subtle', !!(root.crypto && root.crypto.subtle));
     assert('logEvent UI available', typeof root.logEvent === 'function');
-    assert('event-log element', typeof document !== 'undefined' && !!document.getElementById('event-log'));
-    assert('instruments panel exists', typeof document !== 'undefined' && !!document.getElementById('instruments'));
+    assert('event-log element', !!document.getElementById('event-log'));
+    assert('instruments panel exists', !!document.getElementById('instruments'));
     try {
       if (root.NexusIntegrity && typeof root.NexusIntegrity.selfTest === 'function') {
         var st = root.NexusIntegrity.selfTest({ deep: false });
@@ -249,10 +248,9 @@
   function bootAnnounce() {
     if (ready) return;
     var hasLog = typeof root.logEvent === 'function';
-    var hasEl = (typeof document !== 'undefined' && document && document.getElementById)
-              ? !!document.getElementById('event-log') : false;
+    var hasEl = !!document.getElementById('event-log');
     if (!hasLog && !hasEl) {
-      if ((bootAnnounce.tries || 0) < 30) {
+      if (bootAnnounce.tries < 30) {
         bootAnnounce.tries = (bootAnnounce.tries || 0) + 1;
         setTimeout(bootAnnounce, 300);
       }

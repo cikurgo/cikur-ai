@@ -1,5 +1,5 @@
 
-// nexus.omni-core.v3.js — HARDENED EDITION v3.2.3 (SELF-SUFFICIENT, conservative)
+// nexus.omni-core.v3.js — HARDENED EDITION v3.2.1 (FINAL)
 // NO eval, NO Function, NO execution of analyzed code.
 // ---------------------------------------------------------------
 (() => {
@@ -8,7 +8,7 @@
   // =====================================================
   // [0] CONSTANTS
   // =====================================================
-  const V3              = '3.2.3-HARDENED-SELFSUFF';
+  const V3              = '3.2.1-ULTIMATE-HARDENED-FINAL';
   const MAX_DEPTH       = 12;
   const MAX_BYTES       = 512 * 1024;
   const MAX_RECURS      = 2;
@@ -17,84 +17,9 @@
   const MAX_CONCAT_ITER = 20;
   const MAX_NESTED      = 6;
 
-  /* v3.2.3: self-sufficient — no hard throw if host NexusOmniCore missing.
-     Prefer host CORE when present; otherwise install lightweight fallback.
-     ZERO REGRESSION when host CORE exists. */
-  function buildFallbackCore() {
-    function analyzeAndNeutralize(threatType, payload) {
-      const code = String(payload == null ? '' : payload);
-      const findings = [];
-      const pats = [
-        { tag: 'eval_call', re: /\beval\s*\(/gi, severity: 'critical', cwe: 'CWE-95', weight: 18 },
-        { tag: 'function_ctor', re: /\b(?:new\s+)?Function\s*\(/gi, severity: 'critical', cwe: 'CWE-95', weight: 16 },
-        { tag: 'constructor_constructor', re: /\.constructor\s*\.\s*constructor\b/gi, severity: 'critical', cwe: 'CWE-95', weight: 20 },
-        { tag: 'timer_string_exec', re: /\bset(?:Timeout|Interval)\s*\(\s*['"`]/gi, severity: 'high', cwe: 'CWE-95', weight: 10 },
-        { tag: 'atob', re: /\batob\s*\(/gi, severity: 'medium', cwe: 'CWE-116', weight: 6 },
-        { tag: 'from_charcode', re: /String\s*\.\s*from(?:CharCode|CodePoint)\s*\(/gi, severity: 'medium', cwe: 'CWE-116', weight: 5 },
-        { tag: 'keylogger', re: /(?:keydown|keypress|keyup|keyCode)[^;]{0,60}(?:fetch|XMLHttpRequest|sendBeacon)/gi, severity: 'high', cwe: 'CWE-359', weight: 14 },
-        { tag: 'innerHTML_assign', re: /\.innerHTML\s*=/gi, severity: 'high', cwe: 'CWE-79', weight: 8 },
-        { tag: 'script_injection', re: /createElement\s*\(\s*['"]script['"]\s*\)/gi, severity: 'critical', cwe: 'CWE-79', weight: 14 },
-        { tag: 'proto_dunder', re: /\b__proto__\b/gi, severity: 'high', cwe: 'CWE-1321', weight: 12 },
-        { tag: 'beacon', re: /navigator\s*\.\s*sendBeacon\s*\(/gi, severity: 'high', cwe: 'CWE-201', weight: 8 },
-        { tag: 'wasm_instantiate', re: /WebAssembly\s*\.\s*(?:instantiate|compile)/gi, severity: 'high', cwe: 'CWE-829', weight: 12 },
-        { tag: 'fetch', re: /\bfetch\s*\(/gi, severity: 'low', cwe: 'CWE-201', weight: 3 },
-        { tag: 'websocket', re: /new\s+WebSocket\s*\(/gi, severity: 'medium', cwe: 'CWE-201', weight: 5 }
-      ];
-      for (const p of pats) {
-        const m = code.match(p.re);
-        if (m && m.length) {
-          findings.push({
-            category: 'V3-FALLBACK', tag: p.tag, cwe: p.cwe, severity: p.severity,
-            count: m.length, weight: p.weight,
-            samples: m.slice(0, 2).map(v => ({ value: String(v).slice(0, 80), index: 0 }))
-          });
-        }
-      }
-      let oi = 0, ei = 0, ne = 0, sm = 0;
-      for (const f of findings) {
-        const w = f.weight || 3;
-        const mult = f.severity === 'critical' ? 1.3 : f.severity === 'high' ? 1.1 : 1;
-        const pts = Math.min(22, Math.round(w * mult));
-        if (/eval|function|constructor|timer|wasm|script_inj|proto/.test(f.tag)) oi += pts;
-        else if (/fetch|xhr|websocket|beacon|webrtc/.test(f.tag)) ei += pts;
-        else if (/keylog|form|input|clipboard|cookie|storage|geo/.test(f.tag)) ne += pts;
-        else sm += pts;
-      }
-      const vb = { OI: Math.min(100, oi), EI: Math.min(100, ei), NE: Math.min(100, ne), SM: Math.min(100, sm) };
-      const TSI = Math.round(vb.OI * 0.30 + vb.EI * 0.25 + vb.NE * 0.25 + vb.SM * 0.20);
-      const status = TSI >= 70 ? 'MALICIOUS' : TSI >= 40 ? 'SUSPICIOUS' : TSI >= 20 ? 'LOW_RISK' : 'CLEAN';
-      return {
-        TSI, status, vectorBreakdown: vb, findings,
-        neutralizationProtocol: findings.length ? [{
-          priority: 'P1',
-          action: 'Fallback static analysis (host NexusOmniCore absent) — ' + findings.length + ' pattern(s)',
-          trigger: 'fallback-core'
-        }] : [],
-        iocs: []
-      };
-    }
-    return Object.freeze({
-      analyzeAndNeutralize,
-      VERSION: '2.0-FALLBACK-V3',
-      analyze: function (t, p) { return analyzeAndNeutralize(t, p); },
-      __fallback: true
-    });
-  }
-
-  let CORE = (typeof window !== 'undefined' && window.NexusOmniCore)
-          || (typeof globalThis !== 'undefined' && globalThis.NexusOmniCore);
-  if (!CORE || typeof CORE.analyzeAndNeutralize !== 'function') {
-    CORE = buildFallbackCore();
-    try {
-      const g = typeof window !== 'undefined' ? window
-             : (typeof globalThis !== 'undefined' ? globalThis : null);
-      if (g && !g.NexusOmniCore) {
-        Object.defineProperty(g, 'NexusOmniCore', {
-          value: CORE, writable: false, enumerable: true, configurable: false
-        });
-      }
-    } catch (_) {}
-  }
+  const CORE = (typeof window !== 'undefined' && window.NexusOmniCore)
+             || (typeof globalThis !== 'undefined' && globalThis.NexusOmniCore);
+  if (!CORE) throw new Error('NexusOmniCore v2.0 required');
 
   // =====================================================
   // [1] UTILITIES
@@ -712,7 +637,7 @@
       OI: Math.max(o.OI, d.OI), EI: Math.max(o.EI, d.EI),
       NE: Math.max(o.NE, d.NE), SM: Math.max(o.SM, d.SM),
     };
-    let TSI = Math.round(
+    const TSI = Math.round(
       vectors.OI * 0.30 + vectors.EI * 0.25 +
       vectors.NE * 0.25 + vectors.SM * 0.20
     );
@@ -750,57 +675,6 @@
       syntheticTags.add('timer_string_exec');
 
     const chains = analyzeChains(allFindings, syntheticTags);
-
-    // Stage 5b — light enrichment from V3 findings (max-merge only; no status floor)
-    (function enrichFromV3Findings() {
-      let oi = 0, ei = 0, ne = 0, sm = 0;
-      const W = {
-        eval_call: 18, function_ctor: 16, constructor_constructor: 20,
-        timer_string_exec: 10, script_injection: 16, keylogger: 14,
-        keypress_hook: 10, clipboard_read: 10, proto_dunder: 12,
-        proto_assign: 10, wasm_instantiate: 12, service_worker_register: 10,
-        beacon: 8, image_beacon: 8, webrtc: 7, innerHTML_assign: 8,
-        outerHTML_assign: 8, insertAdjacentHTML: 8, high_entropy_base64: 6
-      };
-      for (const f of allFindings) {
-        if (!f || !f.tag) continue;
-        const base = W[f.tag] || (typeof f.weight === 'number' ? f.weight : 0);
-        if (!base) continue;
-        const sev = String(f.severity || '').toLowerCase();
-        const mult = sev === 'critical' ? 1.25 : sev === 'high' ? 1.1 : 1;
-        const pts = Math.min(24, Math.round(base * mult * Math.min(2, (f.count || 1))));
-        if (/eval|function|constructor|timer|wasm|worker|script_inj|proto/.test(f.tag)) oi += pts;
-        else if (/fetch|xhr|websocket|beacon|image_beacon|webrtc/.test(f.tag)) ei += pts;
-        else if (/keylog|form|input|clipboard|cookie|storage|geo/.test(f.tag)) ne += pts;
-        else sm += pts;
-      }
-      for (const c of chains) {
-        const s = c.severity || 0;
-        if (s >= 9) { oi += 10; ei += 6; }
-        else if (s >= 7) { oi += 5; ei += 3; }
-      }
-      if (encoded.length) sm += 6;
-      if (wasObfuscated) oi += 4;
-      vectors.OI = Math.min(100, Math.max(vectors.OI, oi));
-      vectors.EI = Math.min(100, Math.max(vectors.EI, ei));
-      vectors.NE = Math.min(100, Math.max(vectors.NE, ne));
-      vectors.SM = Math.min(100, Math.max(vectors.SM, sm));
-    })();
-    TSI = Math.round(
-      vectors.OI * 0.30 + vectors.EI * 0.25 +
-      vectors.NE * 0.25 + vectors.SM * 0.20
-    );
-    // Mild floor only when multiple critical tags present (keeps clean code CLEAN)
-    (function mildFloor() {
-      let crit = 0, high = 0;
-      for (const f of allFindings) {
-        const s = String(f && f.severity || '').toLowerCase();
-        if (s === 'critical') crit++;
-        else if (s === 'high') high++;
-      }
-      if (crit >= 2) TSI = Math.max(TSI, 55);
-      else if (crit >= 1 && high >= 1) TSI = Math.max(TSI, 45);
-    })();
 
     // Stage 6 — status
     let status = TSI >= 70 ? 'MALICIOUS'
