@@ -7260,6 +7260,63 @@ async function nxPollModelFallback(res, endpoint, opts) {
     }
 }
 
+/* ===== Cadangan keyless OVH AI Endpoints (aditif) =====
+   Dipakai hanya bila jalur Pollinations gagal (jalur "Classic" lama tidak stabil / alias model ditolak).
+   Format: OpenAI-compatible + SSE, tanpa API key — sama seperti yang dibaca oleh pemanggil guardedFetch. */
+const NX_OVH = {
+    endpoint: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions',
+    models: ['Qwen3.5-397B-A17B', 'gpt-oss-120b', 'Mistral-Small-3.2-24B-Instruct-2506'],
+    good: null,
+    until: 0,          /* sampai kapan Pollinations dilewati (setelah terbukti gagal) */
+    timeout: 30000
+};
+async function nxOvhFallback(bodyStr, outerSignal) {
+    let b;
+    try { b = JSON.parse(bodyStr); } catch (e) { return null; }
+    if (!b || !Array.isArray(b.messages) || !b.messages.length) return null;
+    const order = [NX_OVH.good].concat(NX_OVH.models).filter((m, i, a) => m && a.indexOf(m) === i);
+    for (const m of order) {
+        if (outerSignal && outerSignal.aborted) return null;
+        const ctl = new AbortController();
+        let timedOut = false;
+        const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, NX_OVH.timeout);
+        const onAbort = () => ctl.abort();
+        if (outerSignal) outerSignal.addEventListener('abort', onAbort, { once: true });
+        try {
+            try { logEvent('SYSTEM', '[OVH] coba cadangan keyless: ' + m); } catch (e) {}
+            const r = await fetch(NX_OVH.endpoint, {
+                method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store',
+                signal: ctl.signal,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    model: m,
+                    messages: b.messages,
+                    stream: b.stream !== false,
+                    max_tokens: Math.min(typeof b.max_tokens === 'number' && b.max_tokens > 0 ? b.max_tokens : 1200, 4096),
+                    temperature: typeof b.temperature === 'number' ? b.temperature : 0.7
+                })
+            });
+            clearTimeout(timer);   /* header sudah diterima; stream selanjutnya tetap bisa dihentikan lewat tombol Stop */
+            if (r && r.ok) {
+                NX_OVH.good = m;
+                try { logEvent('OK', '[OVH] cadangan aktif: ' + m); } catch (e) {}
+                return r;          /* listener abort sengaja dibiarkan agar Stop memutus stream */
+            }
+            try { logEvent('SYSTEM', '[OVH] ' + m + ' → HTTP ' + (r && r.status)); } catch (e) {}
+        } catch (e) {
+            clearTimeout(timer);
+            if (outerSignal && outerSignal.aborted) { return null; }
+            try { logEvent('SYSTEM', '[OVH] ' + m + ' gagal: ' + (timedOut ? 'waktu habis' : ((e && e.message) || e))); } catch (z) {}
+            if (!timedOut) {
+                if (outerSignal) outerSignal.removeEventListener('abort', onAbort);
+                return null;       /* endpoint tak terjangkau (jaringan/CORS) → model lain di host sama percuma */
+            }
+        }
+        if (outerSignal) outerSignal.removeEventListener('abort', onAbort);
+    }
+    return null;
+}
+
 async function guardedFetch(req, ms = 60000, _retry = 0) {
     // ============ VALIDASI AWAL ============
     if (!req || typeof req !== 'object') {
@@ -7352,14 +7409,31 @@ async function guardedFetch(req, ms = 60000, _retry = 0) {
             signal:  outer && outer.signal
         };
 
+        let pollRes = null, pollErr = null, ovhTried = false;
         try {
-            const pollRes = await PROVIDERS.pollinations.fetchWithRetry(
+            /* Pollinations baru saja terbukti gagal → langsung cadangan OVH (dicoba ulang Pollinations setelah jeda) */
+            if (NX_OVH.until > Date.now()) {
+                ovhTried = true;
+                const q0 = await nxOvhFallback(bodySerialized, outer && outer.signal);
+                if (q0) return q0;
+            }
+            pollRes = await PROVIDERS.pollinations.fetchWithRetry(
                 req.endpoint,
                 pollOptions,
                 PROVIDERS.pollinations.MAX_RETRIES != null ? PROVIDERS.pollinations.MAX_RETRIES : 3
             );
-            return await nxPollModelFallback(pollRes, req.endpoint, pollOptions);
+            pollRes = await nxPollModelFallback(pollRes, req.endpoint, pollOptions);
         } catch (e) {
+            pollErr = e;
+        }
+        if (pollRes && pollRes.ok) { NX_OVH.until = 0; return pollRes; }
+        if (!ovhTried && !(pollErr && nxIsOperatorAbort(pollErr)) && !(outer && outer.signal && outer.signal.aborted)) {
+            const q1 = await nxOvhFallback(bodySerialized, outer && outer.signal);
+            if (q1) { NX_OVH.until = Date.now() + 300000; return q1; }
+        }
+        if (!pollErr) return pollRes;
+        {
+            const e = pollErr;
             if (nxIsOperatorAbort(e)) throw e;
             try { logEvent('SYSTEM', '[POLLINATIONS] fetchWithRetry gagal: ' + ((e && e.message) || e)); } catch (z) {}
             if (e && e.name === 'AbortError') throw new Error('Permintaan terputus tanpa aksi Stop (timeout/jaringan): ' + ((e && e.message) || 'AbortError'));
@@ -17011,7 +17085,7 @@ if (!op) {
 
     var MAX_EVENTS = 40, SLICE = 16000, TICK = 80, COOL = 6000, DOM_CHUNK = 500;
     var MODS = [['script', 'SKRIP'], ['integrity', 'INTEGRITAS'], ['dom', 'DOM'], ['storage', 'STORAGE'], ['net', 'JARINGAN'], ['chat', 'CHAT AI']];
-    var ALLOW = /(^|\.)(jsdelivr\.net|cloudflare\.com|googleapis\.com|gstatic\.com|unpkg\.com|esm\.run|esm\.sh|github\.io|githubusercontent\.com|pollinations\.ai|openai\.com|anthropic\.com|x\.ai|deepseek\.com|openrouter\.ai|huggingface\.co|hf\.co|mlc\.ai|google\.com|googleusercontent\.com|wikipedia\.org|wikidata\.org)$/i;   /* sumber grounding resmi Truth Core */
+    var ALLOW = /(^|\.)(jsdelivr\.net|cloudflare\.com|googleapis\.com|gstatic\.com|unpkg\.com|esm\.run|esm\.sh|github\.io|githubusercontent\.com|pollinations\.ai|openai\.com|anthropic\.com|x\.ai|deepseek\.com|openrouter\.ai|huggingface\.co|hf\.co|mlc\.ai|google\.com|googleusercontent\.com|wikipedia\.org|wikidata\.org|ovh\.net)$/i;   /* sumber grounding resmi Truth Core */
     var RANK = { CLEAN: 0, LOW_RISK: 1, SUSPICIOUS: 2, MALICIOUS: 3, CRITICAL: 4 };
 
     var events = [], lastReport = null, state = 'scan', open = false, userPaused = false, hidden = false;
@@ -20844,11 +20918,11 @@ html body #instruments {
 {
  "schema": 1,
  "algo": "SHA-256",
- "generated": "2026-12-12",
+ "generated": "2026-12-15",
  "note": "Hashes use newline-normalized source (no trim). Consistent with NexusIntegrity.normalizeSource.",
  "scripts": {
   "nexus-truth-core": "f8fa49e8ef847b465e509dbe2ae9fc9c8e93256e467d756b660a8584e1af26fe",
-  "nx-omni-sentinel": "04bb619507a94040b3f2b9e1b1d8be1f6ad22ddbb37013e0f584959dd38923c6",
+  "nx-omni-sentinel": "1d587a063a9dfb63708cc2386a46a12d40ed594ceef316e1ed3631219da3b87b",
   "nx-omni-core-v3": "a3c2167e83d3b2160c5096af03629c2b299dfeb9b1d6666f9399c3a1c2f7d64a",
   "nx-super-eadi": "589c71353bff702fde9e9b238090b9833ad8304ea4b182912f0665bc6e01f5d7",
   "nx-super-lbc": "22cda9ad10d51ba0b87e0be9889d04cef100b94b9a7027c0f863aaf25216b178",
@@ -20867,7 +20941,7 @@ html body #instruments {
   "nexus_truth_core_v13_7_2.js": "97c2ae2718fe18c3f273027450d58ecf6ff433467e7e98234d752861b3024588",
   "nexus-integrity.js": "6d4486c298be5609299e89e0d813a15c33b3801811a66ad07b9ea41534e97112"
  },
- "build": "06a58723a6e8f997c42483acd878ae8d9e7ead78fd8d6a7274fccab63fd2aa69"
+ "build": "4e641fcef373965b7355cbc0443f1fea62e08e6bf31a670f0c16afcde5fcc559"
 }
 
 </script>
