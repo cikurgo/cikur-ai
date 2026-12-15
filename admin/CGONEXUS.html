@@ -7206,6 +7206,60 @@ function deactivateLocalBrain() {
 })();
 
 /* ===================== PROVIDER REQUEST BUILDERS ===================== */
+/* ── POLLINATIONS · fallback model otomatis (aditif, zero-regresi) ──────────
+   Server kadang menolak alias model dengan HTTP 400 "Invalid model or alias"
+   (mis. alias 'openai' diterjemahkan server ke model yang sudah tidak valid).
+   Tanpa ini seluruh chat mati. Di sini: HANYA untuk 400 dengan pesan itu, coba
+   model lain dari daftar aman-gratis (maks 6), ingat yang berhasil selama sesi.
+   Error lain (402/429/5xx/400 lain) diserahkan apa adanya seperti sebelumnya. */
+const NX_POLL = { bad: new Set(), good: null };
+async function nxPollModelFallback(res, endpoint, opts) {
+    try {
+        if (!res || res.ok || res.status !== 400) return res;
+        let txt = '';
+        try { txt = await res.clone().text(); } catch (e) { return res; }
+        if (!/invalid model or alias/i.test(txt)) return res;
+        let body;
+        try { body = JSON.parse(opts.body); } catch (e) { return res; }
+        if (!body || typeof body !== 'object') return res;
+        const P = PROVIDERS.pollinations;
+        NX_POLL.bad.add(body.model);
+        /* urutan: model yang biasanya gratis dulu; yang berpotensi berbayar (grok, openai-large) paling akhir */
+        const PREF = ['mistral', 'deepseek', 'openai-fast', 'qwen-coder', 'gemini-flash-lite-3.1', 'perplexity-fast', 'openai', 'perplexity-reasoning', 'grok', 'openai-large'];
+        const safe = P.freeSafeModels || [];
+        const ordered = PREF.filter(m => safe.indexOf(m) !== -1).concat(safe.filter(m => PREF.indexOf(m) === -1));
+        const cands = [NX_POLL.good].concat(ordered)
+            .filter((m, i, a) => m && !NX_POLL.bad.has(m) && a.indexOf(m) === i).slice(0, 6);
+        for (const m of cands) {
+            if (opts.signal && opts.signal.aborted) return res;
+            try { logEvent('SYSTEM', '[POLLINATIONS] model "' + body.model + '" ditolak server (400) → coba "' + m + '"'); } catch (e) {}
+            let r;
+            try {
+                r = await P.fetchWithRetry(endpoint, Object.assign({}, opts, { body: JSON.stringify(Object.assign({}, body, { model: m })) }), 0);
+            } catch (e) {
+                if (e && e.name === 'AbortError') throw e;
+                continue;
+            }
+            if (r && r.ok) {
+                NX_POLL.good = m;
+                try { logEvent('OK', '[POLLINATIONS] fallback model aktif: ' + m); } catch (e) {}
+                return r;
+            }
+            if (r && r.status === 400) {
+                let t2 = '';
+                try { t2 = await r.clone().text(); } catch (e) {}
+                if (/invalid model or alias/i.test(t2)) { NX_POLL.bad.add(m); continue; }
+            }
+            if (r && (r.status === 402 || r.status === 403 || r.status === 404)) continue;   /* model tak boleh dipakai di tier ini → coba berikutnya */
+            return r || res;
+        }
+        return res;
+    } catch (e) {
+        if (e && e.name === 'AbortError') throw e;
+        return res;
+    }
+}
+
 async function guardedFetch(req, ms = 60000, _retry = 0) {
     // ============ VALIDASI AWAL ============
     if (!req || typeof req !== 'object') {
@@ -7283,6 +7337,14 @@ async function guardedFetch(req, ms = 60000, _retry = 0) {
         && PROVIDERS && PROVIDERS.pollinations
         && typeof PROVIDERS.pollinations.fetchWithRetry === 'function') {
 
+        /* model yang sudah terbukti ditolak server → langsung pakai penggantinya */
+        try {
+            if (NX_POLL.good && bodySerialized) {
+                const pb = JSON.parse(bodySerialized);
+                if (pb && NX_POLL.bad.has(pb.model)) { pb.model = NX_POLL.good; bodySerialized = JSON.stringify(pb); }
+            }
+        } catch (e) {}
+
         const pollOptions = {
             method:  'POST',
             headers: req.headers || { 'Content-Type': 'application/json' },
@@ -7291,11 +7353,12 @@ async function guardedFetch(req, ms = 60000, _retry = 0) {
         };
 
         try {
-            return await PROVIDERS.pollinations.fetchWithRetry(
+            const pollRes = await PROVIDERS.pollinations.fetchWithRetry(
                 req.endpoint,
                 pollOptions,
                 PROVIDERS.pollinations.MAX_RETRIES != null ? PROVIDERS.pollinations.MAX_RETRIES : 3
             );
+            return await nxPollModelFallback(pollRes, req.endpoint, pollOptions);
         } catch (e) {
             if (nxIsOperatorAbort(e)) throw e;
             try { logEvent('SYSTEM', '[POLLINATIONS] fetchWithRetry gagal: ' + ((e && e.message) || e)); } catch (z) {}
@@ -7759,6 +7822,7 @@ function runDiagnostics() {
     assert('WebLLM cache clearer', typeof clearWebLLMCaches === 'function');
     assert('APP_VERSION pollinations', typeof APP_VERSION === 'string' && /titanium|robust|perfect|nexus|future|pollinations|merged/i.test(String(APP_VERSION)));
     assert('Pollinations fetchWithRetry', typeof PROVIDERS.pollinations.fetchWithRetry === 'function' && Array.isArray(PROVIDERS.pollinations.freeSafeModels) && PROVIDERS.pollinations.freeSafeModels.length >= 5);
+    assert('Pollinations: fallback model otomatis untuk 400 Invalid model', typeof nxPollModelFallback === 'function' && typeof NX_POLL === 'object' && NX_POLL.bad instanceof Set);
     assert('Pollinations resolveModel free fallback', PROVIDERS.pollinations.resolveModel('', 'not-a-real-model') === 'openai' && PROVIDERS.pollinations.resolveModel('sk-x', 'grok') === 'grok');
     assert('Ikon SVG (registry + hidrasi)', svgIcon('copy').indexOf('<svg') === 0 && !document.querySelector('[data-ic]'));
     assert('Vulcan Forge: tokenizer kurung seimbang', (() => { const t = tokenize('A\n\n[FORGE: pilih | (a) => [a, 1][0]] sisa', true).filter(x => x.t === 'forge'); return t.length === 1 && t[0].name === 'pilih' && /\[a, 1\]\[0\]$/.test(t[0].code); })());
