@@ -7260,6 +7260,147 @@ async function nxPollModelFallback(res, endpoint, opts) {
     }
 }
 
+/* ===== Rute gratis terkendali (aditif) — Classic Pollinations + OVH keyless + mode degradasi =====
+   Fakta (PR resmi Pollinations #20663): Classic = GPT-6 Luna, 1 request / 45 dtk per IP, 100 / hari, prompt ≤ 16.000 karakter,
+   balasan ≤ 1.500 token; nama "openai-fast" / "gpt-oss" tetap diterima. OVH keyless: 2 request / menit per IP per model. */
+const NX_FREE = { GAP: 45000, last: 0, blockedUntil: 0, fails: 0, queue: Promise.resolve(), budget: 45000, sent: 0, maxChars: 15500 };
+const NX_DEG = { until: 0, count: 0 };
+const NX_FREE_MODELS = ['openai-fast', 'gpt-oss', 'openai'];
+function nxAbortErr() { return new DOMException('Aborted by operator', 'AbortError'); }
+function nxPollWaitMs() { const n = Date.now(); return Math.max(0, NX_FREE.last + NX_FREE.GAP - n, NX_FREE.blockedUntil - n); }
+function nxPollModel() {
+    if (NX_POLL.badAt && Date.now() - NX_POLL.badAt > 600000) { NX_FREE_MODELS.forEach(m => NX_POLL.bad.delete(m)); NX_POLL.badAt = 0; }
+    return NX_FREE_MODELS.find(m => !NX_POLL.bad.has(m)) || null;
+}
+function nxMsgSize(a) { return a.reduce((s, m) => s + (m && m.content != null ? (typeof m.content === 'string' ? m.content : JSON.stringify(m.content)).length : 0), 0); }
+/* pangkas riwayat lama (bukan system, bukan pesan terakhir) agar muat batas 16.000 karakter; null bila mustahil */
+function nxFitPrompt(msgs, limit) {
+    const a = msgs.slice();
+    if (nxMsgSize(a) <= limit) return a;
+    const i = (a[0] && a[0].role === 'system') ? 1 : 0;
+    while (nxMsgSize(a) > limit && a.length - i > 1) a.splice(i, 1);
+    return nxMsgSize(a) <= limit ? a : null;
+}
+function nxFreeBackoff(raSec) {
+    NX_FREE.fails++;
+    const w = raSec > 0 ? raSec * 1000 : Math.min(NX_FREE.GAP * Math.pow(2, NX_FREE.fails - 1), 300000);   /* 45s, 90s, 180s, maks 300s */
+    NX_FREE.blockedUntil = Math.max(NX_FREE.blockedUntil, Date.now() + w);
+    return w;
+}
+/* antrean serial: tidak ada request Pollinations yang dikirim bila jeda < 45 dtk dari request sebelumnya */
+async function nxPollAcquire(sig) {
+    const prev = NX_FREE.queue; let release;
+    NX_FREE.queue = new Promise(r => { release = r; });
+    try {
+        await prev;
+        if (sig && sig.aborted) throw nxAbortErr();
+        const w = nxPollWaitMs();
+        if (w > 0) {
+            try { logEvent('SYSTEM', '[ANTREAN] Pollinations: jeda ' + Math.ceil(w / 1000) + ' dtk (batas gratis 1 permintaan/45 dtk)'); } catch (e) {}
+            try { showToast('Antrean AI gratis: menunggu ' + Math.ceil(w / 1000) + ' dtk', Math.min(w, 5000), false); } catch (e) {}
+            await nxSleepAbortable(w, sig);
+            if (sig && sig.aborted) throw nxAbortErr();
+        }
+        NX_FREE.last = Date.now();
+    } finally { release(); }
+}
+async function nxFreePoll(endpoint, body, sig, reasons) {
+    const model = nxPollModel();
+    if (!model) { reasons.push('Pollinations: semua nama model gratis ditolak server'); return null; }
+    const msgs = nxFitPrompt(body.messages, NX_FREE.maxChars);
+    if (!msgs) { reasons.push('Pollinations: prompt sistem melebihi batas 16.000 karakter jalur Classic'); return null; }
+    await nxPollAcquire(sig);
+    const ctl = new AbortController(); let timed = false;
+    const onAb = () => { try { ctl.abort(); } catch (e) {} };
+    if (sig) sig.addEventListener('abort', onAb, { once: true });
+    const tm = setTimeout(() => { timed = true; try { ctl.abort(); } catch (e) {} }, NX_FREE.budget);
+    const t0 = Date.now();
+    let note = '';
+    try {
+        NX_FREE.sent++;
+        try { logEvent('SYSTEM', '[POLLINATIONS] kirim (model ' + model + ', ' + nxMsgSize(msgs) + ' karakter)'); } catch (e) {}
+        const r = await fetch(endpoint, {
+            method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store', signal: ctl.signal,
+            headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' },
+            body: JSON.stringify(Object.assign({}, body, { model: model, messages: msgs, stream: true }))
+        });
+        if (r.ok) {
+            if (await nxPeekStream(r, Math.max(5000, NX_FREE.budget - (Date.now() - t0)))) {
+                clearTimeout(tm); NX_FREE.fails = 0; NX_FREE.blockedUntil = 0;
+                try { logEvent('OK', '[POLLINATIONS] aktif (model ' + model + ')'); } catch (e) {}
+                return r;     /* listener abort sengaja dibiarkan agar Stop memutus stream */
+            }
+            try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) {}
+            note = 'HTTP 200 tetapi respons kosong/error';
+            nxFreeBackoff(0);
+        } else {
+            let txt = ''; try { txt = (await r.clone().text()).slice(0, 140); } catch (e) {}
+            if (r.status === 400 && /invalid model or alias/i.test(txt)) {
+                NX_POLL.bad.add(model); NX_POLL.badAt = Date.now();
+                note = 'model "' + model + '" ditolak server';
+            } else if (r.status === 429 || r.status === 402 || r.status === 503) {
+                const w = nxFreeBackoff(parseFloat(r.headers.get('retry-after')));
+                note = 'HTTP ' + r.status + ' (batas gratis/sibuk) — jeda ' + Math.round(w / 1000) + ' dtk';
+            } else { note = 'HTTP ' + r.status + ' ' + txt; nxFreeBackoff(0); }
+        }
+    } catch (e) {
+        if (sig && sig.aborted) { clearTimeout(tm); throw nxAbortErr(); }
+        note = timed ? ('tidak merespons dalam ' + Math.round(NX_FREE.budget / 1000) + ' dtk') : String((e && e.message) || e);
+        nxFreeBackoff(0);
+    }
+    clearTimeout(tm);
+    if (sig) { try { sig.removeEventListener('abort', onAb); } catch (e) {} }
+    try { logEvent('SYSTEM', '[POLLINATIONS] gagal: ' + note); } catch (e) {}
+    reasons.push('Pollinations: ' + note);
+    return null;
+}
+function nxDegradedResponse(reasons, secs) {
+    NX_DEG.count++;
+    const txt = '⚠ [MODE-DEGRADASI · Command-Only] Semua jalur AI gratis sedang tidak tersedia, jadi jawaban AI belum bisa dibuat.\n\n' +
+        'Penyebab: ' + (reasons.length ? reasons.join(' | ') : 'jeda batas pemakaian gratis') + '\n\n' +
+        'Antarmuka tetap aktif. Perintah lokal masih berfungsi tanpa AI: ketik "cek seluruh sistem" atau "periksa SovereignShield", atau tekan Ctrl+K untuk Command Center. ' +
+        'Kirim ulang pesanmu sekitar ' + secs + ' detik lagi, atau isi API key di Pengaturan (mis. Gemini) untuk jalur yang stabil.';
+    try { logEvent('SYSTEM', '[DEGRADASI] mode Command-Only ' + secs + ' dtk — ' + reasons.join(' | ')); } catch (e) {}
+    try { showToast('AI gratis tidak tersedia — mode Command-Only', 3200, true); } catch (e) {}
+    try { window.dispatchEvent(new CustomEvent('nexus:degraded', { detail: { reasons: reasons.slice(), seconds: secs } })); } catch (e) {}
+    const sse = 'data: ' + JSON.stringify({ choices: [{ delta: { content: txt } }] }) + '\n\ndata: [DONE]\n\n';
+    return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+}
+async function nxFreeRoute(endpoint, bodyStr, sig) {
+    let body;
+    try { body = JSON.parse(bodyStr); } catch (e) { body = null; }
+    if (!body || !Array.isArray(body.messages)) throw new Error('Body permintaan tidak valid untuk rute gratis.');
+    const now0 = Date.now();
+    if (NX_DEG.until > now0) return nxDegradedResponse(['masih dalam jeda pemulihan'], Math.ceil((NX_DEG.until - now0) / 1000));
+    const reasons = [];
+    const wait = nxPollWaitMs();
+    const polOK = !!nxPollModel() && wait <= NX_FREE.GAP + 5000;
+    const ovhOK = (NX_OVH.coolUntil || 0) <= Date.now();
+    let order;
+    if (polOK && wait <= 2000) order = ovhOK ? ['P', 'O'] : ['P'];
+    else if (polOK) order = ovhOK ? ['O', 'P'] : ['P'];     /* Pollinations belum boleh dikirim → OVH dulu */
+    else order = ovhOK ? ['O'] : [];
+    if (!polOK) reasons.push('Pollinations: ' + (nxPollModel() ? 'menunggu giliran ' + Math.ceil(wait / 1000) + ' dtk' : 'model ditolak'));
+    if (!ovhOK) reasons.push('OVH: jeda batas 2 permintaan/menit (' + Math.ceil(((NX_OVH.coolUntil || 0) - Date.now()) / 1000) + ' dtk)');
+    for (const step of order) {
+        if (sig && sig.aborted) throw nxAbortErr();
+        if (step === 'P') {
+            const r = await nxFreePoll(endpoint, body, sig, reasons);
+            if (r) { NX_OVH.until = 0; return r; }
+        } else {
+            const r = await nxOvhFallbackOnce(bodyStr, sig);
+            if (r) return r;
+            if (sig && sig.aborted) throw nxAbortErr();
+            if (NX_OVH.all429) NX_OVH.coolUntil = Date.now() + Math.min(Math.max(NX_OVH.retryAfter || 60, 10), 120) * 1000;
+            reasons.push('OVH: ' + (NX_OVH.lastReasons.join('; ') || 'tidak terjangkau'));
+        }
+    }
+    if (sig && sig.aborted) throw nxAbortErr();
+    const secs = Math.ceil(Math.min(Math.max(nxPollWaitMs(), (NX_OVH.coolUntil || 0) - Date.now(), 15000), 60000) / 1000);
+    NX_DEG.until = Date.now() + secs * 1000;
+    return nxDegradedResponse(reasons, secs);
+}
+
 /* ===== Cadangan keyless OVH AI Endpoints (aditif) =====
    Dipakai hanya bila jalur Pollinations gagal (jalur "Classic" lama tidak stabil / alias model ditolak).
    Format: OpenAI-compatible + SSE, tanpa API key — sama seperti yang dibaca oleh pemanggil guardedFetch. */
@@ -7308,7 +7449,9 @@ async function nxPeekStream(res, ms) {
         try { if (rd) rd.cancel(); } catch (e) {}
     }
 }
-async function nxOvhFallback(bodyStr, outerSignal) {
+async function nxOvhFallbackOnce(bodyStr, outerSignal) {
+    NX_OVH.all429 = false; NX_OVH.retryAfter = 0;
+    let n429 = 0, tried = 0;
     let b;
     try { b = JSON.parse(bodyStr); } catch (e) { return null; }
     if (!b || !Array.isArray(b.messages) || !b.messages.length) return null;
@@ -7321,6 +7464,7 @@ async function nxOvhFallback(bodyStr, outerSignal) {
         const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, NX_OVH.timeout);
         const onAbort = () => ctl.abort();
         if (outerSignal) outerSignal.addEventListener('abort', onAbort, { once: true });
+        tried++;
         try {
             try { logEvent('SYSTEM', '[OVH] coba cadangan keyless: ' + m); } catch (e) {}
             const r = await fetch(NX_OVH.endpoint, {
@@ -7348,6 +7492,7 @@ async function nxOvhFallback(bodyStr, outerSignal) {
                 NX_OVH.lastReasons.push(m + ': respons kosong/error');
                 try { logEvent('SYSTEM', '[OVH] ' + m + ' → respons kosong/error'); } catch (e) {}
             } else {
+                if (r && r.status === 429) { n429++; const ra = parseFloat(r.headers && r.headers.get && r.headers.get('retry-after')); if (ra > 0) NX_OVH.retryAfter = Math.max(NX_OVH.retryAfter, ra); }
                 NX_OVH.lastReasons.push(m + ': HTTP ' + (r && r.status));
                 try { logEvent('SYSTEM', '[OVH] ' + m + ' → HTTP ' + (r && r.status)); } catch (e) {}
             }
@@ -7363,7 +7508,31 @@ async function nxOvhFallback(bodyStr, outerSignal) {
         }
         if (outerSignal) outerSignal.removeEventListener('abort', onAbort);
     }
+    NX_OVH.all429 = tried > 0 && n429 === tried;
     return null;
+}
+function nxSleepAbortable(ms, sig) {
+    return new Promise(function (res) {
+        let t = 0;
+        function done() { clearTimeout(t); if (sig) { try { sig.removeEventListener('abort', done); } catch (e) {} } res(); }
+        if (sig && sig.aborted) return done();
+        t = setTimeout(done, ms);
+        if (sig) sig.addEventListener('abort', done, { once: true });
+    });
+}
+/* OVH keyless dibatasi 2 permintaan/menit per IP per model (docs OVH). Bila semua model kena 429, tunggu lalu coba sekali lagi. */
+async function nxOvhFallback(bodyStr, outerSignal) {
+    let r = await nxOvhFallbackOnce(bodyStr, outerSignal);
+    if (r || !NX_OVH.all429 || (outerSignal && outerSignal.aborted)) return r;
+    const wait = Math.min(Math.max(NX_OVH.retryAfter || 40, 5), 60);
+    try { logEvent('SYSTEM', '[OVH] semua model kena batas (HTTP 429, jatah gratis 2 permintaan/menit per IP) → menunggu ' + wait + ' dtk lalu coba lagi'); } catch (e) {}
+    try { showToast('OVH kena batas gratis — menunggu ' + wait + ' dtk lalu mencoba lagi', Math.min(wait * 1000, 6000), true); } catch (e) {}
+    const first = NX_OVH.lastReasons.slice();
+    await nxSleepAbortable(wait * 1000, outerSignal);
+    if (outerSignal && outerSignal.aborted) return null;
+    r = await nxOvhFallbackOnce(bodyStr, outerSignal);
+    if (!r) NX_OVH.lastReasons = first.map(function (x) { return x + ' (percobaan 1)'; }).concat(NX_OVH.lastReasons.map(function (x) { return x + ' (setelah menunggu ' + wait + ' dtk)'; }));
+    return r;
 }
 
 async function guardedFetch(req, ms = 60000, _retry = 0) {
@@ -7451,6 +7620,11 @@ async function guardedFetch(req, ms = 60000, _retry = 0) {
             }
         } catch (e) {}
 
+        /* tier gratis → rute terkendali (limiter 45 dtk, antrean, backoff, OVH, mode degradasi). Berkey → jalur lama di bawah. */
+        if (!(req.headers && (req.headers.Authorization || req.headers.authorization))) {
+            return await nxFreeRoute(req.endpoint, bodySerialized, outer && outer.signal);
+        }
+
         const pollOptions = {
             method:  'POST',
             headers: req.headers || { 'Content-Type': 'application/json' },
@@ -7504,6 +7678,7 @@ async function guardedFetch(req, ms = 60000, _retry = 0) {
             ovhTried = true;
             const q1 = await nxOvhFallback(bodySerialized, outerSig);
             if (q1) { NX_OVH.until = Date.now() + 300000; return q1; }
+            if (outerSig && outerSig.aborted) throw new DOMException('Aborted by operator', 'AbortError');
         }
         if (!opAborted && isFree && ovhTried && NX_OVH.lastReasons.length) {
             /* semua jalur gratis gagal → pesan yang menyebut penyebabnya agar mudah dilacak */
