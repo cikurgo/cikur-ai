@@ -1,32 +1,46 @@
-/* ===== NXMP · Multi-Provider Fallback & Health Check (aditif, zero-regresi) =====
-   Urutan jalur ditentukan skor kesehatan (keberhasilan, latensi, kegagalan beruntun), bukan urutan tetap:
-     1) Pollinations GEN   POST https://gen.pollinations.ai/v1/chat/completions  (OpenAI-compatible; keyless atau Bearer key opsional)
-     2) Pollinations Classic POST https://text.pollinations.ai/  ({messages, model:"openai"}; jeda minimum 45 dtk)
-     3) OVHcloud AI Endpoints anonim (maks 2 permintaan / menit / IP / model, dibatasi di sisi klien)
-   Daftar model gratis: GET https://gen.pollinations.ai/text/models?free=true (tanpa key, cache 6 jam).
+/* ===== NXMP v1.1 · Multi-Provider Fallback & Health Check (aditif, zero-regresi) =====
+   Urutan dasar (prior) + skor kesehatan (keberhasilan, latensi, kegagalan beruntun):
+     1) Pollinations GEN   POST https://gen.pollinations.ai/v1/chat/completions  (keyless; Bearer key opsional bila user mengisi)
+        model default community/CloudCompile/fusion-exp-free; katalog: GET /text/models?free=true
+        (category=text, paid_only=false, health.status=healthy; urut success_rate; token bucket per_user_rpm)
+     2) Pollinations Classic POST https://text.pollinations.ai/openai  (jeda minimum 45 dtk)
+     3) AI Horde anonim     POST https://oai.aihorde.net/v1/chat/completions  (Bearer 0000000000, antrean prioritas terendah)
+     4) OVHcloud AI Endpoints anonim (maks 2 permintaan / menit / IP / model, dibatasi di sisi klien)
    Mistral free API TIDAK dipakai (HTTP 402); nama model "mistral" selalu diurutkan paling akhir.
    Status: 401/403 auth · 402 billing/kuota · 429 rate limit (Retry-After) · 5xx · timeout 25 dtk → backoff eksponensial + cooldown per provider.
    Semua gagal → nxDegradedResponse() lama: [MODE-DEGRADASI · Command-Only] (alasan = status nyata, tanpa mengarang). */
 const NXMP = (function () {
     'use strict';
-    const VERSION = '1.0.0';
+    const VERSION = '1.1.0';
     const TIMEOUT_MS = 25000;            /* batas tunggu respons pertama per percobaan */
     const TOTAL_BUDGET_MS = 70000;       /* batas total satu permintaan lintas provider */
-    const NO_NEW_ATTEMPT_AFTER_MS = 45000;
+    const NO_NEW_ATTEMPT_AFTER_MS = 60000;
+    const HORDE_TIMEOUT_MS = 30000;      /* Horde = antrean relawan, lebih lambat dari jalur lain */
     const MODELS_TTL_MS = 6 * 3600 * 1000;
-    const LS_MODELS = 'nx_mp_free_models_v1';
+    const LS_MODELS = 'nx_mp_free_models_v2';
     const LS_OVH = 'nx_mp_ovh_models_v1';
     const URL_GEN = 'https://gen.pollinations.ai/v1/chat/completions';
     const URL_MODELS = 'https://gen.pollinations.ai/text/models?free=true';
-    const URL_CLASSIC = 'https://text.pollinations.ai/';
+    const URL_CLASSIC = 'https://text.pollinations.ai/openai';
+    const URL_HORDE = 'https://oai.aihorde.net/v1/chat/completions';
+    const URL_HORDE_MODELS = 'https://oai.aihorde.net/v1/models';
+    const HORDE_KEY = '0000000000';    /* key anonim publik resmi AI Horde (bukan rahasia) */
+    const DEFAULT_MODEL = 'community/CloudCompile/fusion-exp-free';
+    const DEFAULT_RPM = 10;
     const URL_OVH = 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions';
-    const STATIC_FREE = ['openai-fast', 'openai', 'qwen-coder', 'deepseek', 'gemini-flash-lite-3.1', 'perplexity-fast', 'mistral'];
-    const PREFERRED = ['openai-fast', 'openai', 'gpt-oss', 'qwen-coder', 'deepseek', 'gemini-flash-lite-3.1', 'perplexity-fast'];
+    const STATIC_FREE = [
+        { id: DEFAULT_MODEL, rpm: 10, sr: 1 },
+        { id: 'community/YoannDev90/vercel-nemotron-3.5-lightning:free', rpm: 10, sr: 0.9 },
+        { id: 'community/Brybod123/bryllm-qwen35-08b', rpm: 10, sr: 0.8 }
+    ];
+    const LEGACY_MODELS = ['openai', 'openai-fast', 'openai-large', 'qwen-coder', 'qwen-coder-large', 'mistral', 'deepseek', 'grok', 'gemini-flash-lite-3.1', 'perplexity-fast', 'perplexity-reasoning', 'claude-hybridspace', 'claude-fast', 'claude-large', 'llamascout', 'phi'];
     const CLASSIC_MAX_CHARS = 15500;
     const COOL = { auth: 15 * 60000, billing: 30 * 60000, cap: 10 * 60000, retryAfterCap: 15 * 60000 };
 
     const H = {};                        /* id -> health */
-    const M = { list: [], at: 0, pending: null, bad: {} };
+    const M = { list: [], at: 0, pending: null, bad: {}, noStream: {}, good: null };
+    const HM = { list: ['koboldcpp/Qwen3-4B', 'koboldcpp/gemma-4-E4B-it'], at: 0, pending: null };
+    const B = {};                        /* token bucket per model */
     const KEY = { k: '', until: 0 };     /* key yang ditolak (hanya di memori, tidak pernah disimpan/log) */
     let lastServed = '';
 
@@ -49,6 +63,7 @@ const NXMP = (function () {
     function waitMs(p) {                 /* 0 = siap dipanggil */
         const n = Date.now();
         let w = Math.max(0, p.cool - n, p.gapUntil - n);
+        if (p.kind === 'gen' && !p.keyed) w = Math.max(w, genBucketMin());
         if (p.maxPerMin) {
             p.sent = p.sent.filter(function (t) { return n - t < 60000; });
             if (p.sent.length >= p.maxPerMin) w = Math.max(w, p.sent[0] + 60000 - n);
@@ -81,40 +96,88 @@ const NXMP = (function () {
         let w;
         if (cls === 'auth') w = COOL.auth;
         else if (cls === 'billing') w = COOL.billing;
-        else if (raSec > 0) w = Math.min(raSec * 1000, COOL.retryAfterCap);
+        else if (raSec > 0) w = Math.min(raSec * 1000, p.kind === 'ovh' ? 120000 : (cls === 'server' ? 300000 : COOL.retryAfterCap));   /* OVH: limit per menit → cek ulang maks 2 mnt */
         else w = Math.min((BASE_BACKOFF[cls] || 15000) * Math.pow(2, Math.max(0, p.fails - 1)), COOL.cap) + Math.random() * 1000;
         p.cool = Math.max(p.cool, Date.now() + w);
         return w;
     }
 
-    /* ---------- daftar model gratis ---------- */
+    /* ---------- katalog model gratis ---------- */
+    function num(v) { const n = parseFloat(v); return isNaN(n) ? null : n; }
     function parseModels(j) {
         let a = Array.isArray(j) ? j : (j && (j.data || j.models || j.result || j.items)) || [];
         if (!Array.isArray(a)) a = [];
         const out = [];
         a.forEach(function (x) {
-            const n = typeof x === 'string' ? x : (x && (x.name || x.id || x.model));
-            if (!n || typeof n !== 'string' || !/^[\w.\-:\/]{1,80}$/.test(n)) return;
-            if (x && typeof x === 'object') {
-                const om = x.output_modalities || x.outputModalities;
+            const o = (x && typeof x === 'object') ? x : null;
+            const id = typeof x === 'string' ? x : (o && (o.name || o.id || o.model));
+            if (!id || typeof id !== 'string' || !/^[\w.\-:\/]{1,100}$/.test(id)) return;
+            let rpm = null, sr = null;
+            if (o) {
+                if (o.category !== undefined && o.category !== 'text') return;
+                const om = o.output_modalities || o.outputModalities;
                 if (Array.isArray(om) && om.length && om.indexOf('text') === -1) return;
-                if (x.paid_only === true) return;
-            }
-            if (/image|video|audio|tts|whisper|embed|flux|dall|sora|veo/i.test(n)) return;
-            if (out.indexOf(n) === -1) out.push(n);
+                if (o.paid_only === true) return;
+                const h = o.health;
+                const hs = h && (typeof h === 'string' ? h : (h.status || h.state));
+                if (hs !== undefined && hs !== null && String(hs).toLowerCase() !== 'healthy') return;
+                rpm = num(o.per_user_rpm);
+                if (rpm !== null && rpm <= 0) return;
+                sr = num(o.success_rate !== undefined ? o.success_rate : (h && typeof h === 'object' ? h.success_rate : null));
+            } else if (/image|video|audio|tts|whisper|embed|flux|dall|sora|veo/i.test(id)) return;
+            if (sr !== null && sr > 1) sr = sr / 100;
+            if (!out.some(function (e) { return e.id === id; })) out.push({ id: id, rpm: rpm > 0 ? rpm : DEFAULT_RPM, sr: sr === null ? 0.5 : sr });
+        });
+        out.sort(function (a, b) {
+            const am = /mistral/i.test(a.id) ? 1 : 0, bm = /mistral/i.test(b.id) ? 1 : 0;       /* mistral selalu terakhir */
+            if (am !== bm) return am - bm;
+            return (b.sr - a.sr) || (b.rpm - a.rpm);
         });
         return out;
+    }
+    function freeList() { return M.list.length ? M.list : STATIC_FREE; }
+    function rpmOf(id) { const e = freeList().filter(function (x) { return x.id === id; })[0]; return e ? e.rpm : DEFAULT_RPM; }
+    function inCatalog(id) { return freeList().some(function (x) { return x.id === id; }); }
+    function modelBad(m) { const t = M.bad[m]; if (!t) return false; if (Date.now() > t) { delete M.bad[m]; return false; } return true; }
+    function modelCandidates(requested) {
+        const ids = freeList().map(function (x) { return x.id; });
+        const first = (requested && inCatalog(requested)) ? [requested] : [];       /* nama legacy (openai, dst.) di luar katalog diabaikan */
+        return first.concat([DEFAULT_MODEL, M.good], ids).filter(function (m, i, a) { return m && inCatalog(m) && !modelBad(m) && a.indexOf(m) === i; });
+    }
+    /* token bucket: patuhi per_user_rpm (kapasitas 85% agar ada margin) */
+    function bucketWait(id) {
+        const cap = Math.max(1, Math.floor(rpmOf(id) * 0.85)), n = Date.now();
+        const b = B[id] || (B[id] = { tok: cap, t: n });
+        b.tok = Math.min(cap, b.tok + (n - b.t) * cap / 60000); b.t = n;
+        return b.tok >= 1 ? 0 : Math.ceil((1 - b.tok) * 60000 / cap);
+    }
+    function bucketTake(id) { if (B[id]) B[id].tok -= 1; }
+    function genBucketMin() {          /* detik tunggu terpendek untuk model keyless teratas */
+        const c = modelCandidates('').slice(0, 3);
+        if (!c.length) return 0;
+        return Math.min.apply(null, c.map(bucketWait));
+    }
+    /* sinkron daftar model ke dropdown Pengaturan (aditif; tidak mengubah pilihan tersimpan) */
+    function syncUI() {
+        try {
+            if (typeof PROVIDERS === 'undefined' || !PROVIDERS.pollinations) return;
+            const P = PROVIDERS.pollinations, all = freeList().map(function (x) { return x.id; });
+            const ids = all.indexOf(DEFAULT_MODEL) !== -1 ? [DEFAULT_MODEL].concat(all.filter(function (x) { return x !== DEFAULT_MODEL; })) : all;
+            P.models = ids.concat(LEGACY_MODELS.filter(function (x) { return ids.indexOf(x) === -1; }));
+            P.freeSafeModels = ids.concat((P.freeSafeModels || []).filter(function (x) { return ids.indexOf(x) === -1; }));
+            if (typeof settings !== 'undefined' && settings && settings.provider === 'pollinations' && typeof refreshModelList === 'function') refreshModelList();
+        } catch (e) {}
     }
     function loadModelCache() {
         try {
             const c = JSON.parse(localStorage.getItem(LS_MODELS) || 'null');
-            if (c && Array.isArray(c.list) && c.list.length) { M.list = c.list.filter(function (x) { return typeof x === 'string'; }); M.at = +c.at || 0; }
+            if (c && Array.isArray(c.list) && c.list.length && c.list.every(function (x) { return x && typeof x.id === 'string'; })) { M.list = c.list; M.at = +c.at || 0; }
         } catch (e) {}
     }
     function discover(force) {
         if (M.pending) return M.pending;
         if (!force && M.list.length && Date.now() - M.at < MODELS_TTL_MS) return Promise.resolve(M.list);
-        const p = hl('models', 'Daftar model gratis', 0);
+        const p = hl('models', 'Katalog model gratis', 0);
         M.pending = (async function () {
             const ctl = new AbortController();
             const tm = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 8000);
@@ -123,28 +186,37 @@ const NXMP = (function () {
                 const r = await fetch(URL_MODELS, { method: 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store', signal: ctl.signal });
                 if (!r.ok) throw new Error('HTTP ' + r.status);
                 const l = parseModels(await r.json());
-                if (!l.length) throw new Error('daftar kosong');
+                if (!l.length) throw new Error('tidak ada model healthy/gratis');
                 M.list = l; M.at = Date.now();
                 try { localStorage.setItem(LS_MODELS, JSON.stringify({ at: M.at, list: l })); } catch (e) {}
                 markOk(p, Date.now() - t0);
-                lg('SYSTEM', '[NXMP] ' + l.length + ' model gratis Pollinations dimuat');
+                syncUI();
+                lg('SYSTEM', '[NXMP] katalog: ' + l.length + ' model gratis healthy (teratas: ' + l.slice(0, 3).map(function (x) { return x.id; }).join(', ') + ')');
             } catch (e) {
                 p.ko++; p.lastStatus = 'error'; p.lastNote = String((e && e.message) || e);
-                lg('SYSTEM', '[NXMP] gagal memuat daftar model gratis (' + p.lastNote + ') — memakai cache/daftar bawaan');
+                lg('SYSTEM', '[NXMP] gagal memuat katalog model (' + p.lastNote + ') — memakai cache/daftar bawaan');
             } finally { clearTimeout(tm); M.pending = null; }
             return M.list;
         })();
         return M.pending;
     }
-    function freeList() { return M.list.length ? M.list : STATIC_FREE; }
-    function modelBad(m) { const t = M.bad[m]; if (!t) return false; if (Date.now() > t) { delete M.bad[m]; return false; } return true; }
-    function modelCandidates(requested, good) {
-        const free = freeList();
-        const ordered = PREFERRED.filter(function (m) { return free.indexOf(m) !== -1; })
-            .concat(free.filter(function (m) { return PREFERRED.indexOf(m) === -1 && !/mistral/i.test(m); }))
-            .concat(free.filter(function (m) { return /mistral/i.test(m); }));        /* mistral selalu terakhir */
-        const first = (requested && free.indexOf(requested) !== -1 && !/mistral/i.test(requested)) ? [requested] : [];
-        return first.concat([good], ordered).filter(function (m, i, a) { return m && !modelBad(m) && a.indexOf(m) === i; });
+    async function hordeEnsureModels() {
+        if (HM.at && Date.now() - HM.at < MODELS_TTL_MS) return;
+        HM.at = Date.now();           /* sekali per 6 jam, berhasil atau tidak */
+        const ctl = new AbortController();
+        const tm = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 6000);
+        try {
+            const r = await fetch(URL_HORDE_MODELS, { method: 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store', signal: ctl.signal });
+            if (!r.ok) return;
+            const j = await r.json();
+            const a = (j && (j.data || j.models)) || (Array.isArray(j) ? j : []);
+            const ids = a.map(function (x) { return typeof x === 'string' ? x : (x && (x.id || x.name)); })
+                .filter(function (x) { return typeof x === 'string' && /^[\w.\-:\/]{1,100}$/.test(x) && !/embed|image|whisper|tts|flux/i.test(x); });
+            if (ids.length) {
+                const pref = HM.list.filter(function (x) { return ids.indexOf(x) !== -1; });
+                HM.list = pref.concat(ids.filter(function (x) { return pref.indexOf(x) === -1; })).slice(0, 5);
+            }
+        } catch (e) {} finally { clearTimeout(tm); }
     }
 
     /* ---------- registri provider ---------- */
@@ -152,9 +224,9 @@ const NXMP = (function () {
         let custom = [];
         try { const c = JSON.parse(localStorage.getItem(LS_OVH) || 'null'); if (Array.isArray(c)) custom = c; } catch (e) {}
         const base = [
-            { model: 'Qwen3.5-397B-A17B', url: URL_OVH, prior: 0.70 },
-            { model: 'gpt-oss-120b', url: URL_OVH, prior: 0.68 },
-            { model: 'Mistral-Small-3.2-24B-Instruct-2506', url: URL_OVH, prior: 0.30 }     /* diturunkan: keluarga Mistral */
+            { model: 'Qwen3.5-397B-A17B', url: URL_OVH, prior: 0.50 },
+            { model: 'gpt-oss-120b', url: URL_OVH, prior: 0.48 },
+            { model: 'Mistral-Small-3.2-24B-Instruct-2506', url: URL_OVH, prior: 0.25 }     /* diturunkan: keluarga Mistral */
         ];
         custom.forEach(function (c) {
             if (c && typeof c.model === 'string' && typeof c.url === 'string' && /^https:\/\//.test(c.url)) base.push({ model: c.model, url: c.url, prior: +c.prior || 0.6 });
@@ -166,6 +238,7 @@ const NXMP = (function () {
         if (hasKey && !(KEY.until > Date.now())) list.push(hl('gen-key', 'Pollinations GEN (API key)', 1.2, { kind: 'gen', keyed: true }));
         list.push(hl('gen', 'Pollinations GEN (keyless)', 1.0, { kind: 'gen' }));
         list.push(hl('classic', 'Pollinations Classic', 0.8, { kind: 'classic', minGap: 45000 }));
+        list.push(hl('horde', 'AI Horde (anonim)', 0.65, { kind: 'horde' }));
         ovhEntries().forEach(function (o) {
             list.push(hl('ovh:' + o.model, 'OVH ' + o.model, o.prior, { kind: 'ovh', model: o.model, url: o.url, maxPerMin: 2 }));
         });
@@ -194,12 +267,13 @@ const NXMP = (function () {
         const sse = 'data: ' + JSON.stringify({ choices: [{ delta: { content: txt } }] }) + '\n\ndata: [DONE]\n\n';
         return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
     }
-    async function send(url, headers, payload, sig, plain) {
+    async function send(url, headers, payload, sig, plain, timeoutMs) {
         const ctl = new AbortController();
         let timed = false, keep = false;
         const onAb = function () { try { ctl.abort(); } catch (e) {} };
         if (sig) { if (sig.aborted) throw abortErr(); sig.addEventListener('abort', onAb, { once: true }); }
-        const tm = setTimeout(function () { timed = true; try { ctl.abort(); } catch (e) {} }, TIMEOUT_MS);
+        const lim = timeoutMs || TIMEOUT_MS;
+        const tm = setTimeout(function () { timed = true; try { ctl.abort(); } catch (e) {} }, lim);
         const t0 = Date.now();
         try {
             const r = await fetch(url, { method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store', signal: ctl.signal, headers: headers, body: JSON.stringify(payload) });
@@ -207,23 +281,24 @@ const NXMP = (function () {
                 let txt = ''; try { txt = (await r.text()).slice(0, 160); } catch (e) {}
                 return { ok: false, cls: classify(r.status), status: r.status, ra: parseRetryAfter(r.headers && r.headers.get && r.headers.get('retry-after')), note: 'HTTP ' + r.status + (txt ? ' ' + txt.replace(/\s+/g, ' ') : '') };
             }
-            if (plain) {
+            const ctype = String((r.headers && r.headers.get && r.headers.get('content-type')) || '').toLowerCase();
+            if (plain || ctype.indexOf('application/json') !== -1) {      /* balasan non-stream → bungkus jadi SSE untuk pembaca utama */
                 const content = extractPlain(await r.text());
                 if (!content) return { ok: false, cls: 'empty', status: 200, note: 'HTTP 200 tetapi isi kosong/error' };
                 keep = true;
                 return { ok: true, res: synthSSE(content), lat: Date.now() - t0 };
             }
-            const healthy = await nxPeekStream(r, Math.max(3000, TIMEOUT_MS - (Date.now() - t0)));
+            const healthy = await nxPeekStream(r, Math.max(3000, lim - (Date.now() - t0)));
             if (!healthy) {
                 try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) {}
-                const slow = Date.now() - t0 >= TIMEOUT_MS - 600;
-                return { ok: false, cls: slow ? 'timeout' : 'empty', status: 200, note: slow ? 'tidak ada data dalam 25 dtk' : 'HTTP 200 tetapi respons kosong/error' };
+                const slow = Date.now() - t0 >= lim - 600;
+                return { ok: false, cls: slow ? 'timeout' : 'empty', status: 200, note: slow ? 'tidak ada data dalam ' + Math.round(lim / 1000) + ' dtk' : 'HTTP 200 tetapi respons kosong/error' };
             }
             keep = true;     /* listener abort sengaja dibiarkan agar tombol Stop memutus stream */
             return { ok: true, res: r, lat: Date.now() - t0 };
         } catch (e) {
             if (sig && sig.aborted) throw abortErr();
-            return { ok: false, cls: timed ? 'timeout' : 'network', status: 0, note: timed ? 'timeout 25 dtk' : String((e && e.message) || e) };
+            return { ok: false, cls: timed ? 'timeout' : 'network', status: 0, note: timed ? 'timeout ' + Math.round(lim / 1000) + ' dtk' : String((e && e.message) || e) };
         } finally {
             clearTimeout(tm);
             if (!keep && sig) { try { sig.removeEventListener('abort', onAb); } catch (e) {} }
@@ -242,8 +317,22 @@ const NXMP = (function () {
             const msgs = nxFitPrompt(msgsFull, CLASSIC_MAX_CHARS);
             if (!msgs) { reasons.push(p.label + ': prompt melebihi batas 16.000 karakter jalur Classic (dilewati)'); return null; }
             p.gapUntil = Date.now() + p.minGap;
-            r = await send(URL_CLASSIC, { 'Content-Type': 'application/json' }, { messages: msgs, model: 'openai' }, sig, true);
+            r = await send(URL_CLASSIC, { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' }, { model: 'openai', messages: msgs, stream: true }, sig, false);
             return finish(p, r, 'openai', reasons);
+        }
+
+        if (p.kind === 'horde') {
+            const msgs = nxFitPrompt(msgsFull, 12000);
+            if (!msgs) { reasons.push(p.label + ': prompt terlalu panjang untuk model Horde (dilewati)'); return null; }
+            await hordeEnsureModels();
+            const hm = HM.list.slice(0, 2);
+            for (let i = 0; i < hm.length; i++) {
+                r = await send(URL_HORDE, { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + HORDE_KEY },
+                    { model: hm[i], messages: msgs, max_tokens: Math.min(extra.max_tokens || 1024, 1024), stream: false }, sig, true, HORDE_TIMEOUT_MS);
+                if (!r.ok && r.cls === 'badreq' && i < hm.length - 1) { lg('SYSTEM', '[NXMP] Horde: model "' + hm[i] + '" ditolak (HTTP ' + r.status + ') → coba berikutnya'); continue; }
+                return finish(p, r, hm[i], reasons);
+            }
+            return null;
         }
 
         if (p.kind === 'ovh') {
@@ -253,25 +342,39 @@ const NXMP = (function () {
             return finish(p, r, p.model, reasons);
         }
 
-        /* GEN (keyed / keyless) */
-        const cands = p.keyed
-            ? [body.model].concat(modelCandidates(body.model, M.good)).filter(function (m, i, a) { return m && a.indexOf(m) === i && !modelBad(m); })
-            : modelCandidates(body.model, M.good);
-        const tries = cands.slice(0, 2);
-        if (!tries.length) { reasons.push(p.label + ': semua model gratis ditolak server (sementara)'); return null; }
-        for (let i = 0; i < tries.length; i++) {
-            const m = tries[i];
+        /* GEN (keyless / key opsional) */
+        let cands;
+        if (p.keyed) cands = [body.model].concat(modelCandidates(body.model)).filter(function (m, i, a) { return m && a.indexOf(m) === i && !modelBad(m); });
+        else cands = modelCandidates(body.model);
+        cands = cands.slice(0, 3);
+        if (!cands.length) { reasons.push(p.label + ': tidak ada model gratis healthy di katalog'); return null; }
+        let sentAny = false, waitNote = '';
+        for (let i = 0; i < cands.length; i++) {
+            const m = cands[i];
+            if (!p.keyed) {                               /* antrean lokal: patuhi per_user_rpm */
+                const bw = bucketWait(m);
+                if (bw > 0) {
+                    if (bw <= 4000) { await nxSleepAbortable(bw, sig); if (sig && sig.aborted) throw abortErr(); }
+                    else { waitNote = 'token bucket ' + Math.ceil(bw / 1000) + ' dtk (' + rpmOf(m) + ' rpm)'; continue; }
+                }
+                bucketTake(m);
+            }
+            sentAny = true;
             const headers = { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' };
             if (p.keyed) headers['Authorization'] = 'Bearer ' + key;
-            r = await send(URL_GEN, headers, Object.assign({ model: m, messages: msgsFull, stream: true }, extra), sig, false);
-            if (!r.ok && r.cls === 'badreq' && i < tries.length - 1) {
-                M.bad[m] = Date.now() + 600000;
-                lg('SYSTEM', '[NXMP] model "' + m + '" ditolak (HTTP ' + r.status + ') → coba model lain');
-                continue;
+            const payload = Object.assign({ model: m, messages: msgsFull, max_tokens: extra.max_tokens || 4096, stream: !M.noStream[m] }, extra.temperature != null ? { temperature: extra.temperature } : {});
+            r = await send(URL_GEN, headers, payload, sig, !!M.noStream[m]);
+            if (!r.ok && r.cls === 'badreq' && payload.stream) {      /* sebagian model komunitas tak mendukung stream → ulang non-stream */
+                M.noStream[m] = true; payload.stream = false;
+                r = await send(URL_GEN, headers, payload, sig, true);
             }
-            if (!r.ok && r.cls === 'badreq') M.bad[m] = Date.now() + 600000;
+            if (!r.ok && r.cls === 'badreq') {
+                M.bad[m] = Date.now() + 600000;
+                if (i < cands.length - 1) { lg('SYSTEM', '[NXMP] model "' + m + '" ditolak (HTTP ' + r.status + ') → coba model lain'); continue; }
+            }
             return finish(p, r, m, reasons);
         }
+        if (!sentAny) reasons.push(p.label + ': ' + (waitNote || 'semua model dibatasi'));
         return null;
     }
     function finish(p, r, model, reasons) {
@@ -287,7 +390,7 @@ const NXMP = (function () {
             return r.res;
         }
         let w = 0;
-        if (r.cls === 'badreq') { p.lastStatus = 'badreq'; p.lastNote = r.note; w = 0; p.ko++; p.cool = Math.max(p.cool, Date.now() + 20000); w = 20000; }
+        if (r.cls === 'badreq') { p.lastStatus = 'badreq'; p.lastNote = r.note; p.ko++; w = p.kind === 'classic' ? 600000 : 20000; p.cool = Math.max(p.cool, Date.now() + w); }
         else w = penalize(p, r.cls, r.ra, r.note);
         if (p.keyed && (r.cls === 'auth' || r.cls === 'billing')) {
             KEY.until = Date.now() + (r.cls === 'billing' ? COOL.billing : COOL.auth);
@@ -298,7 +401,12 @@ const NXMP = (function () {
         }
         const label = { auth: 'auth (401/403)', billing: 'billing/kuota habis (402)', rate: 'rate limit (429)', server: 'server (5xx)', timeout: 'timeout', network: 'jaringan/CORS', empty: 'respons kosong', badreq: 'permintaan ditolak', http: 'HTTP' }[r.cls] || r.cls;
         lg('SYSTEM', '[NXMP] ' + p.label + ' gagal: ' + label + ' — ' + (r.note || '') + ' · jeda ' + Math.round(w / 1000) + ' dtk');
-        reasons.push(p.label + ': ' + label + (r.status ? ' [' + r.status + ']' : '') + ', jeda ' + Math.round(w / 1000) + ' dtk');
+        let hint = '';
+        if (p.id === 'gen' && r.cls === 'auth') hint = ' — GEN menolak akses tanpa key untuk model ini (isi key di Pengaturan bila perlu)';
+        else if (p.kind === 'classic' && r.cls === 'badreq') hint = ' — endpoint Classic menolak format permintaan';
+        else if (p.kind === 'horde' && (r.cls === 'rate' || r.cls === 'timeout' || r.cls === 'server')) hint = ' — antrean relawan Horde (prioritas anonim terendah) sedang padat';
+        else if (p.kind === 'ovh' && r.cls === 'rate') hint = ' — kuota anonim OVH hanya 2/menit/IP (IP seluler sering dipakai bersama)';
+        reasons.push(p.label + ': ' + label + (r.status ? ' [' + r.status + ']' : '') + ', jeda ' + Math.round(w / 1000) + ' dtk' + hint);
         return null;
     }
 
@@ -322,7 +430,7 @@ const NXMP = (function () {
                 return false;
             }
             return true;
-        }).sort(function (a, b) { return score(b) - score(a); });
+        }).sort(function (a, b) { if (!!a.keyed !== !!b.keyed) return a.keyed ? -1 : 1; return score(b) - score(a); });   /* key yang diisi user selalu dicoba dulu */
         if (key && KEY.until > Date.now()) reasons.unshift('API key Pollinations: ditolak/kuota habis — dilewati ' + Math.ceil((KEY.until - Date.now()) / 60000) + ' mnt');
 
         for (let i = 0; i < ready.length; i++) {
@@ -354,12 +462,13 @@ const NXMP = (function () {
     function reset() { Object.keys(H).forEach(function (k) { if (k !== 'models') { H[k].cool = 0; H[k].gapUntil = 0; H[k].fails = 0; H[k].sent = []; } }); KEY.until = 0; M.bad = {}; }
 
     loadModelCache();
+    syncUI();
     try {
         setTimeout(function () {
             try { if (navigator.onLine !== false && (!M.list.length || Date.now() - M.at >= MODELS_TTL_MS)) discover(false); } catch (e) {}
         }, 4000);
     } catch (e) {}
 
-    return { VERSION: VERSION, route: route, status: status, ping: ping, reset: reset, refreshModels: function () { return discover(true); } };
+    return { VERSION: VERSION, DEFAULT_MODEL: DEFAULT_MODEL, route: route, status: status, ping: ping, reset: reset, refreshModels: function () { return discover(true); } };
 })();
 try { window.NexusMP = Object.freeze({ version: NXMP.VERSION, status: NXMP.status, ping: NXMP.ping, reset: NXMP.reset, refreshModels: NXMP.refreshModels }); } catch (e) {}
