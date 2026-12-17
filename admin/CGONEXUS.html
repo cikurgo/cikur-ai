@@ -7563,7 +7563,10 @@ const NXMP = (function () {
     const URL_CLASSIC = 'https://text.pollinations.ai/openai';
     const URL_HORDE = 'https://oai.aihorde.net/v1/chat/completions';
     const URL_HORDE_MODELS = 'https://oai.aihorde.net/v1/models';
-    const HORDE_KEY = '0000000000';    /* key anonim publik resmi AI Horde (bukan rahasia) */
+    const HORDE_ANON = '0000000000';     /* key anonim publik resmi AI Horde (bukan rahasia) */
+    const LS_HORDE = 'nx_mp_horde_key_v1';
+    function hordeKey() { try { const k = (localStorage.getItem(LS_HORDE) || '').trim(); if (/^[\w\-]{10,64}$/.test(k)) return k; } catch (e) {} return HORDE_ANON; }
+    function setHordeKey(k) { try { k = String(k || '').trim(); if (!k) localStorage.removeItem(LS_HORDE); else if (/^[\w\-]{10,64}$/.test(k)) localStorage.setItem(LS_HORDE, k); else return false; if (H.horde) { H.horde.cool = 0; H.horde.fails = 0; } return true; } catch (e) { return false; } }
     const DEFAULT_MODEL = 'community/CloudCompile/fusion-exp-free';
     const DEFAULT_RPM = 10;
     const URL_OVH = 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions';
@@ -7574,10 +7577,11 @@ const NXMP = (function () {
     ];
     const LEGACY_MODELS = ['openai', 'openai-fast', 'openai-large', 'qwen-coder', 'qwen-coder-large', 'mistral', 'deepseek', 'grok', 'gemini-flash-lite-3.1', 'perplexity-fast', 'perplexity-reasoning', 'claude-hybridspace', 'claude-fast', 'claude-large', 'llamascout', 'phi'];
     const CLASSIC_MAX_CHARS = 15500;
+    const CLASSIC_MODELS = ['openai-fast', 'gpt-oss', 'openai'];     /* 'openai' sendiri sering ditolak server (Invalid model or alias) */
     const COOL = { auth: 15 * 60000, billing: 30 * 60000, cap: 10 * 60000, retryAfterCap: 15 * 60000 };
 
     const H = {};                        /* id -> health */
-    const M = { list: [], at: 0, pending: null, bad: {}, noStream: {}, good: null };
+    const M = { list: [], at: 0, pending: null, bad: {}, noStream: {}, good: null, classicGood: null };
     const HM = { list: ['koboldcpp/Qwen3-4B', 'koboldcpp/gemma-4-E4B-it'], at: 0, pending: null };
     const B = {};                        /* token bucket per model */
     const KEY = { k: '', until: 0 };     /* key yang ditolak (hanya di memori, tidak pernah disimpan/log) */
@@ -7856,8 +7860,17 @@ const NXMP = (function () {
             const msgs = nxFitPrompt(msgsFull, CLASSIC_MAX_CHARS);
             if (!msgs) { reasons.push(p.label + ': prompt melebihi batas 16.000 karakter jalur Classic (dilewati)'); return null; }
             p.gapUntil = Date.now() + p.minGap;
-            r = await send(URL_CLASSIC, { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' }, { model: 'openai', messages: msgs, stream: true }, sig, false);
-            return finish(p, r, 'openai', reasons);
+            const cm = [M.classicGood].concat(CLASSIC_MODELS).filter(function (x, i, a) { return x && a.indexOf(x) === i && !modelBad('classic:' + x); });
+            for (let i = 0; i < cm.length; i++) {
+                r = await send(URL_CLASSIC, { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' }, { model: cm[i], messages: msgs, stream: true }, sig, false);
+                if (!r.ok && r.cls === 'badreq') {            /* alias ditolak → alias berikutnya */
+                    M.bad['classic:' + cm[i]] = Date.now() + 600000;
+                    if (i < cm.length - 1) { lg('SYSTEM', '[NXMP] Classic: alias "' + cm[i] + '" ditolak (HTTP ' + r.status + ') → coba alias lain'); continue; }
+                }
+                if (r.ok) M.classicGood = cm[i];
+                return finish(p, r, cm[i], reasons);
+            }
+            return null;
         }
 
         if (p.kind === 'horde') {
@@ -7866,7 +7879,7 @@ const NXMP = (function () {
             await hordeEnsureModels();
             const hm = HM.list.slice(0, 2);
             for (let i = 0; i < hm.length; i++) {
-                r = await send(URL_HORDE, { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + HORDE_KEY },
+                r = await send(URL_HORDE, { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + hordeKey() },
                     { model: hm[i], messages: msgs, max_tokens: Math.min(extra.max_tokens || 1024, 1024), stream: false }, sig, true, HORDE_TIMEOUT_MS);
                 if (!r.ok && r.cls === 'badreq' && i < hm.length - 1) { lg('SYSTEM', '[NXMP] Horde: model "' + hm[i] + '" ditolak (HTTP ' + r.status + ') → coba berikutnya'); continue; }
                 return finish(p, r, hm[i], reasons);
@@ -7943,9 +7956,13 @@ const NXMP = (function () {
         let hint = '';
         if (p.id === 'gen' && r.cls === 'auth') hint = ' — GEN menolak akses tanpa key untuk model ini (isi key di Pengaturan bila perlu)';
         else if (p.kind === 'classic' && r.cls === 'badreq') hint = ' — endpoint Classic menolak format permintaan';
+        else if (p.kind === 'horde' && r.cls === 'auth') hint = ' — Horde menolak key anonim; daftar gratis di aihorde.net/register lalu NexusMP.setHordeKey("key")';
         else if (p.kind === 'horde' && (r.cls === 'rate' || r.cls === 'timeout' || r.cls === 'server')) hint = ' — antrean relawan Horde (prioritas anonim terendah) sedang padat';
         else if (p.kind === 'ovh' && r.cls === 'rate') hint = ' — kuota anonim OVH hanya 2/menit/IP (IP seluler sering dipakai bersama)';
-        reasons.push(p.label + ': ' + label + (r.status ? ' [' + r.status + ']' : '') + ', jeda ' + Math.round(w / 1000) + ' dtk' + hint);
+        let srv = String(r.note || '').replace(/^HTTP \d+\s*/, '');
+        try { const j = JSON.parse(srv); const e = j && (j.error || j.message || j.detail); srv = typeof e === 'string' ? e : (e && (e.message || e.code)) || srv; } catch (e) {}
+        srv = srv.replace(/[\r\n"{}]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
+        reasons.push(p.label + ': ' + label + (r.status ? ' [' + r.status + ']' : '') + (srv && r.status ? ' «' + srv + '»' : '') + ', jeda ' + Math.round(w / 1000) + ' dtk' + hint);
         return null;
     }
 
@@ -8008,9 +8025,9 @@ const NXMP = (function () {
         }, 4000);
     } catch (e) {}
 
-    return { VERSION: VERSION, DEFAULT_MODEL: DEFAULT_MODEL, route: route, status: status, ping: ping, reset: reset, refreshModels: function () { return discover(true); } };
+    return { VERSION: VERSION, DEFAULT_MODEL: DEFAULT_MODEL, route: route, status: status, ping: ping, reset: reset, refreshModels: function () { return discover(true); }, setHordeKey: setHordeKey };
 })();
-try { window.NexusMP = Object.freeze({ version: NXMP.VERSION, status: NXMP.status, ping: NXMP.ping, reset: NXMP.reset, refreshModels: NXMP.refreshModels }); } catch (e) {}
+try { window.NexusMP = Object.freeze({ version: NXMP.VERSION, status: NXMP.status, ping: NXMP.ping, reset: NXMP.reset, refreshModels: NXMP.refreshModels, setHordeKey: NXMP.setHordeKey }); } catch (e) {}
 
 async function guardedFetch(req, ms = 60000, _retry = 0) {
     // ============ VALIDASI AWAL ============
