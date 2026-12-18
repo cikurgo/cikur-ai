@@ -3522,7 +3522,7 @@ const PROVIDERS = {
     gemini: {
         name: 'Google Gemini',
         free: false,
-        models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'],
+        models: ['gemini-2.5-flash', 'gemini-2.5-pro'],
         defaultModel: 'gemini-2.5-flash',
         build: (key, model) => ({
             endpoint: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`,
@@ -7269,7 +7269,7 @@ async function nxPollModelFallback(res, endpoint, opts) {
    balasan ≤ 1.500 token; nama "openai-fast" / "gpt-oss" tetap diterima. OVH keyless: 2 request / menit per IP per model. */
 const NX_FREE = { GAP: 45000, last: 0, blockedUntil: 0, fails: 0, queue: Promise.resolve(), budget: 30000, sent: 0, maxChars: 15500 };
 const NX_DEG = { until: 0, count: 0 };
-const NX_FREE_MODELS = ['openai', 'openai-fast', 'gpt-oss'];   /* urutan: persis test_ai.html dulu; bila server menolak alias → diingat 10 menit */
+const NX_FREE_MODELS = ['openai-fast', 'gpt-oss', 'openai'];   /* urutan: persis test_ai.html dulu; bila server menolak alias → diingat 10 menit */
 function nxAbortErr() { return new DOMException('Aborted by operator', 'AbortError'); }
 function nxPollWaitMs() { const n = Date.now(); return Math.max(0, NX_FREE.last + NX_FREE.GAP - n, NX_FREE.blockedUntil - n); }
 function nxPollModel() {
@@ -7312,11 +7312,11 @@ async function nxPollAcquire(sig) {
 const NX_ROUTER = {
     maxTokens: 1200, temperature: 0.7, timeout: 30000, gap: 260,
     providers: [
-        { id: 'ovh', short: 'OVH', name: 'OVHcloud AI Endpoints', endpoint: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', models: ['Qwen3.5-397B-A17B', 'gpt-oss-120b', 'Mistral-Small-3.2-24B-Instruct-2506'] },
+        { id: 'ovh', short: 'OVH', name: 'OVHcloud AI Endpoints', rpm: 2, endpoint: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', models: ['Qwen3.5-397B-A17B', 'gpt-oss-120b', 'Mistral-Small-3.2-24B-Instruct-2506'] },
         { id: 'pollinations', short: 'Pollinations', name: 'Pollinations Classic', endpoint: 'https://text.pollinations.ai/openai', models: ['openai'] },
-        { id: 'keyless', short: 'KeylessAI', name: 'KeylessAI Worker (pihak ketiga)', endpoint: 'https://keylessai.thryx.workers.dev/v1/chat/completions', models: ['gpt-4o'] }
+        { id: 'keyless', short: 'KeylessAI', name: 'KeylessAI Worker (pihak ketiga)', rpm: 6, endpoint: 'https://keylessai.thryx.workers.dev/v1/chat/completions', models: ['gpt-4o'] }
     ],
-    good: {}, cool: {}
+    good: {}, cool: {}, ms: {}, br: {}, q: Promise.resolve()
 };
 function nxMarkRoute(short, detail, level) {
     window.NX_ROUTE = { prov: settings.provider, short: short, detail: detail, at: Date.now() };
@@ -7342,12 +7342,15 @@ function nxKeylessBody(model, messages) {
 const NX_NETERR = /failed to fetch|networkerror|load failed|cors|network request failed/i;
 /* satu provider keyless (OVH / KeylessAI): model berurutan, 30 dtk per model, lewati model lain bila endpoint tak terjangkau */
 async function nxCallProvider(prov, messages, sig, reasons) {
-    const order = [NX_ROUTER.good[prov.id]].concat(prov.models).filter((m, i, a) => m && a.indexOf(m) === i);
-    let n429 = 0, tried = 0, ra = 0;
-    for (let i = 0; i < order.length; i++) {
-        const m = order[i];
+    const br = NX_ROUTER.br[prov.id];
+    if (br && br.until > Date.now()) { reasons.push(prov.short + ': endpoint tak terjangkau, dijeda ' + Math.ceil((br.until - Date.now()) / 1000) + ' dtk'); return null; }
+    const ready = [], waits = [];
+    prov.models.forEach(m => { const w = nxModelWait(prov, m); if (w === 0) ready.push(m); else waits.push(m + ' ' + Math.ceil(w / 1000) + 'dtk'); });
+    if (!ready.length) { reasons.push(prov.short + ': semua model dalam jeda (' + waits.join(', ') + ')'); return null; }
+    for (let i = 0; i < ready.length; i++) {
+        const m = ready[i], s = nxMS(prov.id, m);
         if (sig && sig.aborted) throw nxAbortErr();
-        tried++;
+        s.hits.push(Date.now());
         const ctl = new AbortController(); let timed = false;
         const onAb = () => { try { ctl.abort(); } catch (e) {} };
         if (sig) sig.addEventListener('abort', onAb, { once: true });
@@ -7364,30 +7367,37 @@ async function nxCallProvider(prov, messages, sig, reasons) {
             if (r.ok) {
                 const okr = await nxNormalizeOk(r, Math.max(5000, NX_ROUTER.timeout - (Date.now() - t0)));
                 if (okr) {
-                    clearTimeout(tm);
-                    NX_ROUTER.good[prov.id] = m; NX_ROUTER.cool[prov.id] = 0;
+                    clearTimeout(tm); s.cool = 0; nxBreakerOk(prov.id);
                     nxMarkRoute(prov.short, 'dipakai: ' + prov.name + ' · ' + m + (prov.id === 'keyless' ? ' (proxy pihak ketiga tidak resmi)' : ''));
                     return okr;      /* listener abort dibiarkan agar Stop memutus stream */
                 }
                 try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) {}
+                s.cool = Date.now() + 30000;
                 reasons.push(prov.short + ' ' + m + ': respons kosong/error');
             } else {
                 let d = ''; try { const j = await r.clone().json(); d = (j && j.error && j.error.message) || (j && j.message) || ''; } catch (e) {}
-                if (r.status === 429) { n429++; ra = Math.max(ra, parseFloat(r.headers.get('retry-after')) || 0); }
+                if (r.status === 429) {
+                    const ra = parseFloat(r.headers.get('retry-after')) || 0;
+                    s.cool = Date.now() + Math.min(Math.max(ra || 60, 10), 120) * 1000;   /* hanya model ini yang dijeda; model lain tetap boleh */
+                } else { s.cool = Date.now() + 30000; }
                 reasons.push(prov.short + ' ' + m + ': HTTP ' + r.status + (d ? ' • ' + String(d).slice(0, 80) : ''));
             }
         } catch (e) {
             if (sig && sig.aborted) { clearTimeout(tm); throw nxAbortErr(); }
             const msg = timed ? 'waktu habis' : String((e && e.message) || e);
+            s.cool = Date.now() + 30000;
             reasons.push(prov.short + ' ' + m + ': ' + msg);
             if (!timed && NX_NETERR.test(msg)) netFail = true;
         }
         clearTimeout(tm);
         if (sig) { try { sig.removeEventListener('abort', onAb); } catch (e) {} }
-        if (netFail) break;                       /* endpoint tak terjangkau (jaringan/CORS) → model lain di endpoint sama dilewati */
-        if (i < order.length - 1) await nxSleepAbortable(NX_ROUTER.gap, sig);
+        if (netFail) {                                   /* endpoint tak terjangkau (jaringan/CORS): lewati model lain & jeda bertahap */
+            const w = nxBreakerFail(prov.id);
+            reasons.push(prov.short + ': tak terjangkau — dijeda ' + Math.ceil(w / 1000) + ' dtk (naik bertahap)');
+            break;
+        }
+        if (i < ready.length - 1) await nxSleepAbortable(NX_ROUTER.gap, sig);
     }
-    NX_ROUTER.cool[prov.id] = Date.now() + (n429 && n429 === tried ? Math.min(Math.max(ra || 60, 10), 120) : 60) * 1000;
     return null;
 }
 async function nxFreePoll(endpoint, messages, sig, reasons) {
@@ -7447,7 +7457,7 @@ function nxDegradedResponse(reasons, secs) {
     const txt = '⚠ [MODE-DEGRADASI · Command-Only] Semua jalur AI gratis sedang tidak tersedia, jadi jawaban AI belum bisa dibuat.\n\n' +
         'Penyebab: ' + (reasons.length ? reasons.join(' | ') : 'jeda batas pemakaian gratis') + '\n\n' +
         'Antarmuka tetap aktif. Perintah lokal masih berfungsi tanpa AI: ketik "cek seluruh sistem" atau "periksa SovereignShield", atau tekan Ctrl+K untuk Command Center. ' +
-        'Kirim ulang pesanmu sekitar ' + secs + ' detik lagi, atau isi API key di Pengaturan (mis. Gemini) untuk jalur yang stabil.';
+        'Kirim ulang pesanmu sekitar ' + secs + ' detik lagi (status rinci: console → NexusRouter.status()), atau isi API key di Pengaturan (mis. Gemini) untuk jalur yang stabil.';
     try { logEvent('SYSTEM', '[DEGRADASI] mode Command-Only ' + secs + ' dtk — ' + reasons.join(' | ')); } catch (e) {}
     try { showToast('AI gratis tidak tersedia — mode Command-Only', 3200, true); } catch (e) {}
     try { window.dispatchEvent(new CustomEvent('nexus:degraded', { detail: { reasons: reasons.slice(), seconds: secs } })); } catch (e) {}
@@ -7467,26 +7477,70 @@ async function nxAutoRoute(messages, sig, pollEndpoint, reasons) {
             if (wait > 2000) { skippedSlot = wait <= NX_FREE.GAP + 5000; reasons.push('Pollinations: menunggu giliran ' + Math.ceil(wait / 1000) + ' dtk (batas 1 permintaan/45 dtk)'); continue; }
             r = await nxFreePoll(pollEndpoint || prov.endpoint, messages, sig, reasons);
         } else {
-            const cool = (NX_ROUTER.cool[prov.id] || 0) - Date.now();
-            if (cool > 0) { reasons.push(prov.short + ': jeda ' + Math.ceil(cool / 1000) + ' dtk'); continue; }
             r = await nxCallProvider(prov, messages, sig, reasons);
         }
         if (r) return r;
         if (i < provs.length - 1) await nxSleepAbortable(NX_ROUTER.gap, sig);
     }
     if (skippedSlot && !(sig && sig.aborted)) {
-        /* semua jalur lain gagal & Pollinations hanya menunggu giliran → antre (jeda 45 dtk dipatuhi) */
         const r = await nxFreePoll(pollEndpoint || NX_ROUTER.providers[1].endpoint, messages, sig, reasons);
         if (r) return r;
     }
     return null;
 }
-function nxDegradeSecs() {
-    const now = Date.now();
-    const w = [nxPollWaitMs()].concat(Object.keys(NX_ROUTER.cool).map(k => (NX_ROUTER.cool[k] || 0) - now)).filter(x => x > 0);
-    return Math.ceil(Math.min(Math.max(w.length ? Math.min.apply(null, w) : 15000, 15000), 60000) / 1000);
+/* ===== Pacing proaktif per-model + circuit-breaker (anti "cepat kumat") ===== */
+function nxMS(provId, m) { const k = provId + '|' + m; return NX_ROUTER.ms[k] || (NX_ROUTER.ms[k] = { hits: [], cool: 0 }); }
+/* ms sampai model boleh dipakai lagi (0 = siap): jeda eksplisit (429/gagal) + batas permintaan/menit provider */
+function nxModelWait(prov, m) {
+    const s = nxMS(prov.id, m), now = Date.now();
+    s.hits = s.hits.filter(t => now - t < 60000);
+    let w = Math.max(0, s.cool - now);
+    if (prov.rpm && s.hits.length >= prov.rpm) w = Math.max(w, s.hits[0] + 60000 - now);
+    return w;
 }
-async function nxFreeRoute(endpoint, bodyStr, sig) {
+function nxBreakerFail(provId) {
+    const b = NX_ROUTER.br[provId] || (NX_ROUTER.br[provId] = { fails: 0, until: 0 });
+    b.fails++;
+    b.until = Date.now() + Math.min(60000 * Math.pow(2, b.fails - 1), 1800000);   /* 1, 2, 4, 8 … maks 30 menit */
+    return b.until - Date.now();
+}
+function nxBreakerOk(provId) { if (NX_ROUTER.br[provId]) { NX_ROUTER.br[provId].fails = 0; NX_ROUTER.br[provId].until = 0; } }
+/* kunci antrean: satu pemilihan rute pada satu waktu (panggilan paralel tidak menghabiskan jatah bersamaan) */
+async function nxWithRouteLock(sig, fn) {
+    const prev = NX_ROUTER.q; let rel;
+    NX_ROUTER.q = new Promise(r => { rel = r; });
+    try {
+        await Promise.race([prev, new Promise(res => { if (sig) { if (sig.aborted) res(); else sig.addEventListener('abort', res, { once: true }); } })]);
+        if (sig && sig.aborted) throw nxAbortErr();
+        return await fn();
+    } finally { rel(); }
+}
+function nxEarliestMs() {
+    const now = Date.now(), w = [];
+    if (nxPollModel()) w.push(nxPollWaitMs());
+    NX_ROUTER.providers.forEach(p => {
+        if (p.id === 'pollinations') return;
+        const br = NX_ROUTER.br[p.id];
+        w.push(Math.max(br ? Math.max(0, br.until - now) : 0, Math.min.apply(null, p.models.map(m => nxModelWait(p, m)))));
+    });
+    return w.length ? Math.min.apply(null, w) : 15000;
+}
+function nxDegradeSecs() { return Math.ceil(Math.min(Math.max(nxEarliestMs(), 10000), 90000) / 1000); }
+function nxRouterStatus() {
+    const now = Date.now(), o = { providers: {}, pollinations: { waitSec: Math.ceil(nxPollWaitMs() / 1000), modelDitolak: [...NX_POLL.bad], terkirim: NX_FREE.sent }, gemini: {} };
+    NX_ROUTER.providers.forEach(p => {
+        if (p.id === 'pollinations') return;
+        const br = NX_ROUTER.br[p.id] || {};
+        o.providers[p.id] = { breakerSec: Math.max(0, Math.ceil(((br.until || 0) - now) / 1000)), gagalBeruntun: br.fails || 0, model: {} };
+        p.models.forEach(m => { o.providers[p.id].model[m] = { jedaSec: Math.ceil(nxModelWait(p, m) / 1000), hit60s: nxMS(p.id, m).hits.length }; });
+    });
+    o.gemini = { daftar: (NX_GEM.list || []).slice(0, 8), mati: [...NX_GEM.dead], jeda: Object.keys(NX_GEM.cool).filter(k => NX_GEM.cool[k] > now) };
+    o.rute_terakhir = window.NX_ROUTE || null;
+    return o;
+}
+try { window.NexusRouter = { status: nxRouterStatus, reset: function () { NX_ROUTER.ms = {}; NX_ROUTER.br = {}; NX_DEG.until = 0; NX_GEM.dead.clear(); NX_GEM.cool = {}; NX_POLL.bad.clear(); NX_FREE.blockedUntil = 0; NX_FREE.fails = 0; } }; } catch (e) {}
+function nxFreeRoute(endpoint, bodyStr, sig) { return nxWithRouteLock(sig, () => nxFreeRouteInner(endpoint, bodyStr, sig)); }
+async function nxFreeRouteInner(endpoint, bodyStr, sig) {
     let body;
     try { body = JSON.parse(bodyStr); } catch (e) { body = null; }
     if (!body || !Array.isArray(body.messages)) throw new Error('Body permintaan tidak valid untuk rute gratis.');
@@ -7510,82 +7564,144 @@ function nxGeminiToMessages(b) {
     (b.contents || []).forEach(c => out.push({ role: c.role === 'model' ? 'assistant' : 'user', content: (c.parts || []).map(p => (p && p.text) || '').join('') }));
     return out;
 }
-async function nxGeminiRoute(req, bodyStr, sig) {
-    const origParse = req.parse;
-    let body; try { body = JSON.parse(bodyStr); } catch (e) { body = null; }
-    const key = String((settings.keys && settings.keys.gemini) || '').trim();
-    const model = nxResolveModel('gemini');
-    const messages = nxGeminiToMessages(body);
-    const reasons = [];
-    const timedFetch = async (url, opts) => {
-        const ctl = new AbortController(); let timed = false;
-        const onAb = () => { try { ctl.abort(); } catch (e) {} };
-        if (sig) sig.addEventListener('abort', onAb, { once: true });
-        const tm = setTimeout(() => { timed = true; try { ctl.abort(); } catch (e) {} }, NX_ROUTER.timeout);
-        try {
-            const r = await fetch(url, Object.assign({}, opts, { signal: ctl.signal }));
-            clearTimeout(tm);
-            return { r: r, onAb: onAb };
-        } catch (e) {
-            clearTimeout(tm);
-            if (sig) { try { sig.removeEventListener('abort', onAb); } catch (z) {} }
-            if (sig && sig.aborted) throw nxAbortErr();
-            throw new Error(timed ? 'waktu habis' : String((e && e.message) || e));
+/* ===== Gemini: model ditemukan dinamis (ListModels), model mati diingat, jeda per-model ===== */
+window.NX_GEM = window.NX_GEM || { list: null, at: 0, dead: new Set(), cool: {} };
+function nxGemRank(id) {
+    const ver = parseFloat((/^gemini-(\d+(?:\.\d+)?)/.exec(id) || [])[1] || 0);
+    const lite = /lite/.test(id), pro = /pro/.test(id), flash = /flash/.test(id);
+    const prev = /preview|exp|\d{2}-\d{2}$|-\d{3}$/.test(id), latest = /latest/.test(id);
+    const fam = (flash && !lite) ? 0 : lite ? 1 : pro ? 2 : 3;
+    return fam * 1000 + (prev ? 300 : 0) + (latest ? 150 : 0) - ver * 10;      /* flash stabil terbaru dulu → alias -latest → preview; lalu lite, pro */
+}
+async function nxGeminiDiscover(key, force) {
+    if (!force && NX_GEM.list && Date.now() - NX_GEM.at < 1800000) return NX_GEM.list;
+    const ctl = new AbortController(); const tm = setTimeout(() => { try { ctl.abort(); } catch (e) {} }, 10000);
+    try {
+        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=' + encodeURIComponent(key), { method: 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store', signal: ctl.signal });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const j = await r.json();
+        const ids = (j.models || []).filter(m => (m.supportedGenerationMethods || []).indexOf('generateContent') !== -1)
+            .map(m => String(m.name || '').replace(/^models\//, ''))
+            .filter(id => /^gemini-/.test(id) && !/embed|image|tts|audio|live|robotics|computer-use|learnlm|vision|aqa|exp(-|$)|customtools|deep-research/i.test(id) && !/^gemini-2\.0-flash/.test(id) && !NX_GEM.dead.has(id));
+        ids.sort((a, b) => nxGemRank(a) - nxGemRank(b));
+        NX_GEM.list = ids; NX_GEM.at = Date.now();
+        try { logEvent('SYSTEM', '[GEMINI] model tersedia untuk key ini: ' + (ids.slice(0, 6).join(', ') || '(kosong)')); } catch (e) {}
+        if (ids.length) {
+            try { PROVIDERS.gemini.models = ids.slice(0, 8); PROVIDERS.gemini.defaultModel = ids[0]; if (settings.provider === 'gemini') refreshModelList(); } catch (e) {}
         }
-    };
-    let tryNative = !!key;
-    if (key && messages.length) {
-        /* A. endpoint OpenAI-compatible Google */
-        try {
-            try { logEvent('SYSTEM', '[ROUTER] coba Gemini (OpenAI-compatible) · ' + model); } catch (e) {}
-            const t0 = Date.now();
-            const x = await timedFetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
-                method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store',
-                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
-                body: JSON.stringify({ model: model, messages: messages, stream: true, temperature: NX_ROUTER.temperature })
-            });
-            if (x.r.ok) {
-                const okr = await nxNormalizeOk(x.r, Math.max(5000, NX_ROUTER.timeout - (Date.now() - t0)));
-                if (okr) { req.parse = 'openai'; nxMarkRoute('Gemini', 'dipakai: Google Gemini (OpenAI-compatible) · ' + model); return okr; }
-                try { if (x.r.body && x.r.body.cancel) x.r.body.cancel(); } catch (e) {}
-                reasons.push('Gemini(compat) ' + model + ': respons kosong/error');
-            } else {
-                let d = ''; try { const j = await x.r.clone().json(); d = (j && j.error && j.error.message) || (Array.isArray(j) && j[0] && j[0].error && j[0].error.message) || ''; } catch (e) {}
-                reasons.push('Gemini(compat) ' + model + ': HTTP ' + x.r.status + (d ? ' • ' + String(d).slice(0, 80) : ''));
-                if (x.r.status === 401 || x.r.status === 403 || x.r.status === 429) tryNative = false;   /* kunci/kuota bermasalah → native pun gagal */
-                if (sig) { try { sig.removeEventListener('abort', x.onAb); } catch (e) {} }
-            }
-        } catch (e) {
-            if (nxIsOperatorAbort(e) || (sig && sig.aborted)) throw nxAbortErr();
-            reasons.push('Gemini(compat) ' + model + ': ' + ((e && e.message) || e));
-        }
-        /* B. jalur native lama (terbukti, CORS-aman) sebagai pengaman */
-        if (tryNative) {
-            try {
-                try { logEvent('SYSTEM', '[ROUTER] coba Gemini (native) · ' + model); } catch (e) {}
-                const x = await timedFetch(req.endpoint, { method: 'POST', headers: req.headers || { 'Content-Type': 'application/json' }, body: bodyStr });
-                if (x.r.ok) { req.parse = origParse; nxMarkRoute('Gemini', 'dipakai: Google Gemini (native) · ' + model); return x.r; }
-                let d = ''; try { const j = await x.r.clone().json(); d = (j && j.error && j.error.message) || ''; } catch (e) {}
-                reasons.push('Gemini(native) ' + model + ': HTTP ' + x.r.status + (d ? ' • ' + String(d).slice(0, 80) : ''));
-                if (sig) { try { sig.removeEventListener('abort', x.onAb); } catch (e) {} }
-            } catch (e) {
-                if (nxIsOperatorAbort(e) || (sig && sig.aborted)) throw nxAbortErr();
-                reasons.push('Gemini(native) ' + model + ': ' + ((e && e.message) || e));
-            }
-        }
-    } else if (!key) {
-        reasons.push('Gemini: API key kosong');
+        return ids;
+    } catch (e) {
+        NX_GEM.list = NX_GEM.list || []; NX_GEM.at = Date.now() - 1500000;       /* coba lagi ±5 menit */
+        try { logEvent('SYSTEM', '[GEMINI] daftar model gagal diambil: ' + ((e && e.message) || e) + ' — memakai daftar cadangan'); } catch (z) {}
+        return NX_GEM.list;
+    } finally { clearTimeout(tm); }
+}
+function nxGemCands(skip) {
+    const now = Date.now();
+    return [nxResolveModel('gemini')].concat(NX_GEM.list || []).concat(['gemini-2.5-flash', 'gemini-flash-latest'])
+        .filter((m, i, a) => m && a.indexOf(m) === i && !NX_GEM.dead.has(m) && !(skip && skip.indexOf(m) !== -1) && !((NX_GEM.cool[m] || 0) > now));
+}
+async function nxTimedFetch(url, opts, sig) {
+    const ctl = new AbortController(); let timed = false;
+    const onAb = () => { try { ctl.abort(); } catch (e) {} };
+    if (sig) sig.addEventListener('abort', onAb, { once: true });
+    const tm = setTimeout(() => { timed = true; try { ctl.abort(); } catch (e) {} }, NX_ROUTER.timeout);
+    try {
+        const r = await fetch(url, Object.assign({}, opts, { signal: ctl.signal }));
+        clearTimeout(tm);
+        return { r: r, onAb: onAb };
+    } catch (e) {
+        clearTimeout(tm);
+        if (sig) { try { sig.removeEventListener('abort', onAb); } catch (z) {} }
+        if (sig && sig.aborted) throw nxAbortErr();
+        const err = new Error(timed ? 'waktu habis' : String((e && e.message) || e)); err.net = !timed && NX_NETERR.test(err.message);
+        throw err;
     }
-    /* C. router keyless, lalu D. Command-Only */
-    req.parse = 'openai';
-    try { logEvent('SYSTEM', '[ROUTER] Gemini gagal → auto-router keyless'); } catch (e) {}
-    if (NX_DEG.until > Date.now()) return nxDegradedResponse(reasons.concat(['masih dalam jeda pemulihan']), Math.ceil((NX_DEG.until - Date.now()) / 1000));
-    const r = await nxAutoRoute(messages, sig, null, reasons);
-    if (r) return r;
-    if (sig && sig.aborted) throw nxAbortErr();
-    const secs = nxDegradeSecs();
-    NX_DEG.until = Date.now() + secs * 1000;
-    return nxDegradedResponse(reasons, secs);
+}
+async function nxGemErrDetail(r) { try { const j = await r.clone().json(); return String((j && j.error && j.error.message) || (Array.isArray(j) && j[0] && j[0].error && j[0].error.message) || '').slice(0, 90); } catch (e) { return ''; } }
+/* satu model: compat → (native bila perlu). Hasil {ok:Response} atau {fail:'dead'|'429'|'auth'|'other'} */
+async function nxGeminiTry(req, bodyStr, messages, key, m, sig, reasons) {
+    let tryNative = true;
+    try {
+        try { logEvent('SYSTEM', '[ROUTER] coba Gemini (OpenAI-compatible) · ' + m); } catch (e) {}
+        const t0 = Date.now();
+        const x = await nxTimedFetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
+            method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+            body: JSON.stringify({ model: m, messages: messages, stream: true, temperature: NX_ROUTER.temperature })
+        }, sig);
+        if (x.r.ok) {
+            const okr = await nxNormalizeOk(x.r, Math.max(5000, NX_ROUTER.timeout - (Date.now() - t0)));
+            if (okr) { req.parse = 'openai'; nxMarkRoute('Gemini', 'dipakai: Google Gemini (OpenAI-compatible) · ' + m); return { ok: okr }; }
+            try { if (x.r.body && x.r.body.cancel) x.r.body.cancel(); } catch (e) {}
+            reasons.push('Gemini(compat) ' + m + ': respons kosong/error');
+        } else {
+            const d = await nxGemErrDetail(x.r);
+            reasons.push('Gemini(compat) ' + m + ': HTTP ' + x.r.status + (d ? ' • ' + d : ''));
+            if (sig) { try { sig.removeEventListener('abort', x.onAb); } catch (e) {} }
+            if (x.r.status === 404) return { fail: 'dead' };                 /* model sudah tak tersedia → native pun 404 */
+            if (x.r.status === 429) return { fail: '429' };
+            if (x.r.status === 401 || x.r.status === 403) return { fail: 'auth' };
+        }
+    } catch (e) {
+        if (nxIsOperatorAbort(e) || (sig && sig.aborted) || (e && e.name === 'AbortError')) throw nxAbortErr();
+        reasons.push('Gemini(compat) ' + m + ': ' + ((e && e.message) || e));
+    }
+    if (tryNative) {
+        try {
+            try { logEvent('SYSTEM', '[ROUTER] coba Gemini (native) · ' + m); } catch (e) {}
+            const url = String(req.endpoint).replace(/models\/[^:]+:/, 'models/' + encodeURIComponent(m) + ':');
+            const x = await nxTimedFetch(url, { method: 'POST', headers: req.headers || { 'Content-Type': 'application/json' }, body: bodyStr }, sig);
+            if (x.r.ok) { req.parse = 'gemini'; nxMarkRoute('Gemini', 'dipakai: Google Gemini (native) · ' + m); return { ok: x.r }; }
+            const d = await nxGemErrDetail(x.r);
+            reasons.push('Gemini(native) ' + m + ': HTTP ' + x.r.status + (d ? ' • ' + d : ''));
+            if (sig) { try { sig.removeEventListener('abort', x.onAb); } catch (e) {} }
+            if (x.r.status === 404) return { fail: 'dead' };
+            if (x.r.status === 429) return { fail: '429' };
+            if (x.r.status === 401 || x.r.status === 403) return { fail: 'auth' };
+        } catch (e) {
+            if (nxIsOperatorAbort(e) || (sig && sig.aborted) || (e && e.name === 'AbortError')) throw nxAbortErr();
+            reasons.push('Gemini(native) ' + m + ': ' + ((e && e.message) || e));
+        }
+    }
+    return { fail: 'other' };
+}
+async function nxGeminiRoute(req, bodyStr, sig) {
+    return nxWithRouteLock(sig, async () => {
+        let body; try { body = JSON.parse(bodyStr); } catch (e) { body = null; }
+        const key = String((settings.keys && settings.keys.gemini) || '').trim();
+        const messages = nxGeminiToMessages(body);
+        const reasons = [];
+        const userModel = nxResolveModel('gemini');
+        if (key && messages.length) {
+            if (!NX_GEM.list || Date.now() - NX_GEM.at > 1800000) nxGeminiDiscover(key).catch(() => {});   /* latar belakang: segarkan daftar & dropdown */
+            let cands = nxGemCands(), tried = [], discovered = false;
+            for (let idx = 0; idx < cands.length && tried.length < 3; idx++) {
+                const m = cands[idx]; tried.push(m);
+                const res = await nxGeminiTry(req, bodyStr, messages, key, m, sig, reasons);
+                if (res.ok) {
+                    if (m !== userModel) { try { settings.models.gemini = m; saveToStorage(); refreshModelList(); logEvent('SYSTEM', '[MODEL] Gemini beralih otomatis ke ' + m); } catch (e) {} }
+                    return res.ok;
+                }
+                if (res.fail === 'dead') {
+                    NX_GEM.dead.add(m);
+                    if (!discovered) { discovered = true; await nxGeminiDiscover(key, true); cands = cands.slice(0, idx + 1).concat(nxGemCands(tried)); }
+                    continue;
+                }
+                if (res.fail === '429') { NX_GEM.cool[m] = Date.now() + 60000; continue; }   /* kuota tiap model terpisah → coba model lain */
+                break;                                                                       /* auth/jaringan/lainnya → jalur keyless */
+            }
+        } else if (!key) { reasons.push('Gemini: API key kosong'); }
+        req.parse = 'openai';
+        try { logEvent('SYSTEM', '[ROUTER] Gemini gagal → auto-router keyless'); } catch (e) {}
+        if (NX_DEG.until > Date.now()) return nxDegradedResponse(reasons.concat(['masih dalam jeda pemulihan']), Math.ceil((NX_DEG.until - Date.now()) / 1000));
+        const r = await nxAutoRoute(messages, sig, null, reasons);
+        if (r) return r;
+        if (sig && sig.aborted) throw nxAbortErr();
+        const secs = nxDegradeSecs();
+        NX_DEG.until = Date.now() + secs * 1000;
+        return nxDegradedResponse(reasons, secs);
+    });
 }
 function nxKeylessReq(messages) {
     return { endpoint: 'https://text.pollinations.ai/openai', headers: { 'Content-Type': 'application/json' }, body: { model: 'openai', stream: true, messages: messages }, parse: 'openai', nxKeyless: true };
@@ -7598,7 +7714,7 @@ function nxResolveModel(prov) {
     if (prov === 'gemini' && m) {
         m = m.replace(/^models\//i, '');
         /* gemini-2.0-flash* sudah dimatikan Google (1 Juni 2026) → pakai default */
-        if (!/^gemini-[a-z0-9][a-z0-9.\-]*$/i.test(m) || /^gemini-2\.0-flash(-001|-lite)?$/i.test(m)) m = '';
+        if (!/^gemini-[a-z0-9][a-z0-9.\-]*$/i.test(m) || /^gemini-2\.0-flash(-001|-lite)?$/i.test(m) || (window.NX_GEM && window.NX_GEM.dead.has(m))) m = '';
     } else if (prov === 'pollinations' && m) {
         if (/community\//i.test(m) || /[:\s]/.test(m)) m = '';
     }
