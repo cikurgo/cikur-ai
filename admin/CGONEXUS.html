@@ -3203,7 +3203,7 @@ body[data-swarm][data-busy] #nx10-cons{display:inline-flex}
      - Zero regression: Pharma, Omni, Rare, payload registry, chart whitelist, rules utuh
    ================================================================ */
 
-const APP_VERSION = '10.0.11-titanium-visual-robust';
+const APP_VERSION = '10.0.12-titanium-provider-resilience';
 const STORAGE_KEY = 'spc_ai_v40';
 const ARTIFACT_CACHE_KEY = 'spc_artifacts_v40';
 const MAX_HISTORY = 18;
@@ -3329,7 +3329,7 @@ const PROVIDERS = {
         ],
         defaultModel: 'openai-fast',
 
-        // Model yang aman untuk tier gratis (target fallback); 'openai' di akhir — sering 400 invalid alias
+        // Model aman tier gratis; 'openai' di akhir (sering 400 invalid alias)
         freeSafeModels: [
             'openai-fast', 'gpt-oss', 'mistral', 'openai-large',
             'qwen-coder', 'deepseek', 'grok',
@@ -3369,7 +3369,10 @@ const PROVIDERS = {
         resolveModel(key, model) {
             const requested = (typeof model === 'string' && model.trim()) || this.DEFAULT_MODEL;
             if (key) return requested; // premium: user bebas pilih
-            return this.freeSafeModels.includes(requested) ? requested : this.FALLBACK_MODEL;
+            /* free: hanya alias aman; FALLBACK harus ada di freeSafeModels */
+            if (this.freeSafeModels.includes(requested)) return requested;
+            const fb = this.FALLBACK_MODEL;
+            return this.freeSafeModels.includes(fb) ? fb : (this.freeSafeModels[0] || 'openai-fast');
         },
 
         // ============ BUILDER ============
@@ -3523,7 +3526,7 @@ const PROVIDERS = {
     gemini: {
         name: 'Google Gemini',
         free: false,
-        /* default cadangan aman; daftar nyata diisi ListModels per-key (nxGeminiDiscover) */
+        /* default cadangan; daftar nyata diisi ListModels per-key (nxGeminiDiscover) */
         models: ['gemini-flash-latest', 'gemini-1.5-flash', 'gemini-1.5-pro', 'gemini-pro-latest'],
         defaultModel: 'gemini-flash-latest',
         build: (key, model) => ({
@@ -7380,7 +7383,7 @@ async function nxCallProvider(prov, messages, sig, reasons) {
                 let d = ''; try { const j = await r.clone().json(); d = (j && j.error && j.error.message) || (j && j.message) || ''; } catch (e) {}
                 if (r.status === 429) {
                     const ra = parseFloat(r.headers.get('retry-after')) || 0;
-                    /* OVH/anon: batas ~2 req/menit/IP — 429 satu model ≈ kuota IP; jangan tembak model lain beruntun */
+                    /* OVH/anon: ~2 req/menit/IP — 429 satu model ≈ kuota IP; jangan tembak model lain beruntun */
                     const coolMs = Math.min(Math.max(ra || 60, 60), 180) * 1000;
                     s.cool = Date.now() + coolMs;
                     if (prov.id === 'ovh' || prov.rpm) {
@@ -7616,7 +7619,7 @@ async function nxGeminiDiscover(key, force) {
 }
 function nxGemCands(skip) {
     const now = Date.now();
-    /* Jangan hardcode 2.5 — key baru sering 404 "no longer available to new users". Utamakan ListModels; cadangan = alias stabil. */
+    /* Jangan hardcode 2.5 — key baru sering 404. Utamakan ListModels; cadangan = alias stabil. */
     return [nxResolveModel('gemini')].concat(NX_GEM.list || []).concat(['gemini-flash-latest', 'gemini-1.5-flash', 'gemini-pro-latest', 'gemini-1.5-pro'])
         .filter((m, i, a) => m && a.indexOf(m) === i && !NX_GEM.dead.has(m) && !(skip && skip.indexOf(m) !== -1) && !((NX_GEM.cool[m] || 0) > now));
 }
@@ -8510,7 +8513,7 @@ function runDiagnostics() {
     assert('APP_VERSION pollinations', typeof APP_VERSION === 'string' && /titanium|robust|perfect|nexus|future|pollinations|merged/i.test(String(APP_VERSION)));
     assert('Pollinations fetchWithRetry', typeof PROVIDERS.pollinations.fetchWithRetry === 'function' && Array.isArray(PROVIDERS.pollinations.freeSafeModels) && PROVIDERS.pollinations.freeSafeModels.length >= 5);
     assert('Pollinations: fallback model otomatis untuk 400 Invalid model', typeof nxPollModelFallback === 'function' && typeof NX_POLL === 'object' && NX_POLL.bad instanceof Set);
-    assert('Pollinations resolveModel free fallback', PROVIDERS.pollinations.resolveModel('', 'not-a-real-model') === 'openai' && PROVIDERS.pollinations.resolveModel('sk-x', 'grok') === 'grok');
+    assert('Pollinations resolveModel free fallback', PROVIDERS.pollinations.resolveModel('', 'not-a-real-model') === PROVIDERS.pollinations.FALLBACK_MODEL && PROVIDERS.pollinations.resolveModel('sk-x', 'grok') === 'grok' && PROVIDERS.pollinations.freeSafeModels.indexOf(PROVIDERS.pollinations.FALLBACK_MODEL) >= 0);
     assert('Ikon SVG (registry + hidrasi)', svgIcon('copy').indexOf('<svg') === 0 && !document.querySelector('[data-ic]'));
     assert('Vulcan Forge: tokenizer kurung seimbang', (() => { const t = tokenize('A\n\n[FORGE: pilih | (a) => [a, 1][0]] sisa', true).filter(x => x.t === 'forge'); return t.length === 1 && t[0].name === 'pilih' && /\[a, 1\]\[0\]$/.test(t[0].code); })());
     assert('Vulcan Forge sandbox runner', typeof runForgeSandbox === 'function' && typeof forgeHtml === 'function' && typeof FORGE_REG === 'object');
