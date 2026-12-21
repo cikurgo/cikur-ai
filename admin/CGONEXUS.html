@@ -3203,7 +3203,7 @@ body[data-swarm][data-busy] #nx10-cons{display:inline-flex}
      - Zero regression: Pharma, Omni, Rare, payload registry, chart whitelist, rules utuh
    ================================================================ */
 
-const APP_VERSION = '10.0.12-titanium-provider-resilience';
+const APP_VERSION = '10.0.13-titanium-rate-soft';
 const STORAGE_KEY = 'spc_ai_v40';
 const ARTIFACT_CACHE_KEY = 'spc_artifacts_v40';
 const MAX_HISTORY = 18;
@@ -7292,7 +7292,12 @@ function nxFitPrompt(msgs, limit) {
 }
 function nxFreeBackoff(raSec) {
     NX_FREE.fails++;
-    const w = raSec > 0 ? raSec * 1000 : Math.min(NX_FREE.GAP * Math.pow(2, NX_FREE.fails - 1), 300000);   /* 45s, 90s, 180s, maks 300s */
+    /* Soft start: gagal pertama 20–45 dtk; naik bertahap, maks 120 dtk (bukan 300). Hormati Retry-After bila masuk akal. */
+    var base = raSec > 0 ? Math.min(Math.max(raSec, 15), 120) * 1000
+        : Math.min(20000 * Math.pow(1.6, Math.min(NX_FREE.fails - 1, 4)), 120000);
+    /* Jangan di bawah sisa GAP alami antar request */
+    var gapLeft = Math.max(0, (NX_FREE.last + NX_FREE.GAP) - Date.now());
+    var w = Math.max(base, gapLeft);
     NX_FREE.blockedUntil = Math.max(NX_FREE.blockedUntil, Date.now() + w);
     return w;
 }
@@ -7383,17 +7388,17 @@ async function nxCallProvider(prov, messages, sig, reasons) {
                 let d = ''; try { const j = await r.clone().json(); d = (j && j.error && j.error.message) || (j && j.message) || ''; } catch (e) {}
                 if (r.status === 429) {
                     const ra = parseFloat(r.headers.get('retry-after')) || 0;
-                    /* OVH/anon: ~2 req/menit/IP — 429 satu model ≈ kuota IP; jangan tembak model lain beruntun */
-                    const coolMs = Math.min(Math.max(ra || 60, 60), 180) * 1000;
+                    /* OVH/anon: ~2 req/menit/IP — 429 ≈ kuota IP; jeda seluruh model, default 35 dtk (bukan 60–180). */
+                    const coolMs = Math.min(Math.max(ra || 35, 25), 90) * 1000;
                     s.cool = Date.now() + coolMs;
                     if (prov.id === 'ovh' || prov.rpm) {
                         prov.models.forEach(function (mm) { nxMS(prov.id, mm).cool = Math.max(nxMS(prov.id, mm).cool || 0, Date.now() + coolMs); });
-                        reasons.push(prov.short + ' ' + m + ': HTTP 429 rate-limit — seluruh model provider dijeda ' + Math.round(coolMs / 1000) + ' dtk' + (d ? ' • ' + String(d).slice(0, 60) : ''));
+                        reasons.push(prov.short + ' ' + m + ': HTTP 429 rate-limit — provider dijeda ' + Math.round(coolMs / 1000) + ' dtk' + (d ? ' • ' + String(d).slice(0, 60) : ''));
                         clearTimeout(tm);
                         if (sig) { try { sig.removeEventListener('abort', onAb); } catch (e) {} }
                         break;
                     }
-                } else { s.cool = Date.now() + 30000; }
+                } else { s.cool = Date.now() + 20000; }
                 reasons.push(prov.short + ' ' + m + ': HTTP ' + r.status + (d ? ' • ' + String(d).slice(0, 80) : ''));
             }
         } catch (e) {
@@ -7437,7 +7442,7 @@ async function nxFreePoll(endpoint, messages, sig, reasons) {
         if (r.ok) {
             const okr = await nxNormalizeOk(r, Math.max(5000, NX_FREE.budget - (Date.now() - t0)));
             if (okr) {
-                clearTimeout(tm); NX_FREE.fails = 0; NX_FREE.blockedUntil = 0;
+                clearTimeout(tm); NX_FREE.fails = 0; NX_FREE.blockedUntil = 0; NX_DEG.until = 0;
                 nxMarkRoute('Pollinations', 'dipakai: Pollinations Classic · ' + model);
                 return okr;     /* listener abort sengaja dibiarkan agar Stop memutus stream */
             }
@@ -7495,7 +7500,18 @@ async function nxAutoRoute(messages, sig, pollEndpoint, reasons) {
         let r = null;
         if (prov.id === 'pollinations') {
             const wait = nxPollWaitMs();
-            if (wait > 2000) { skippedSlot = wait <= NX_FREE.GAP + 5000; reasons.push('Pollinations: menunggu giliran ' + Math.ceil(wait / 1000) + ' dtk (batas 1 permintaan/45 dtk)'); continue; }
+            /* Tunggu giliran (maks GAP) daripada skip→degradasi. Skip hanya jika jeda > GAP+10s (benar-benar cooldown panjang). */
+            if (wait > NX_FREE.GAP + 10000) {
+                skippedSlot = true;
+                reasons.push('Pollinations: cooldown ' + Math.ceil(wait / 1000) + ' dtk (melebihi batas giliran)');
+                continue;
+            }
+            if (wait > 500) {
+                try { logEvent('SYSTEM', '[ANTREAN] Pollinations: menunggu ' + Math.ceil(wait / 1000) + ' dtk sebelum kirim (1 req/45 dtk)'); } catch (e) {}
+                try { showToast('Menunggu giliran AI gratis ~' + Math.ceil(wait / 1000) + ' dtk', Math.min(wait, 4000), false); } catch (e) {}
+                await nxSleepAbortable(wait, sig);
+                if (sig && sig.aborted) throw nxAbortErr();
+            }
             r = await nxFreePoll(pollEndpoint || prov.endpoint, messages, sig, reasons);
         } else {
             r = await nxCallProvider(prov, messages, sig, reasons);
@@ -7546,7 +7562,7 @@ function nxEarliestMs() {
     });
     return w.length ? Math.min.apply(null, w) : 15000;
 }
-function nxDegradeSecs() { return Math.ceil(Math.min(Math.max(nxEarliestMs(), 10000), 90000) / 1000); }
+function nxDegradeSecs() { return Math.ceil(Math.min(Math.max(nxEarliestMs(), 8000), 45000) / 1000); }
 function nxRouterStatus() {
     const now = Date.now(), o = { providers: {}, pollinations: { waitSec: Math.ceil(nxPollWaitMs() / 1000), modelDitolak: [...NX_POLL.bad], terkirim: NX_FREE.sent }, gemini: {} };
     NX_ROUTER.providers.forEach(p => {
@@ -9354,8 +9370,10 @@ async function runMultiAgentDiscussion(compiledPrompt) {
                 const freeish = (p && p.free && !key) || (settings.provider === 'pollinations' && !key);
                 const lastTx = agentTranscript.length ? (agentTranscript[agentTranscript.length - 1].text || '') : '';
                 const len = lastTx.length;
-                let ms = freeish ? 1800 : 1200;
-                if (len > 400) ms += Math.min(2800, Math.floor(len / 280) * 450);
+                /* Free path: hormati GAP Pollinations (45 dtk) antar giliran agen — jika tidak, request ke-2 langsung 429/limit. */
+                let ms = freeish ? Math.max(NX_FREE.GAP + 1500, 47000) : 1200;
+                if (!freeish && len > 400) ms += Math.min(2800, Math.floor(len / 280) * 450);
+                if (freeish && len > 800) ms += Math.min(8000, Math.floor(len / 500) * 1000);
                 if (/```\s*(scene3d|chart|html)|\[UI:CHART/i.test(lastTx)) ms += 1000;
                 await sleep(ms);
             }
@@ -9378,8 +9396,10 @@ async function runMultiAgentDiscussion(compiledPrompt) {
             const p = PROVIDERS[settings.provider];
             const key = ((settings.keys[settings.provider] || '') + '').trim();
             const freeish = (p && p.free && !key) || (settings.provider === 'pollinations' && !key) || localBrainActive;
-            const delay = freeish ? 3000 : 800;
-            logEvent('SYSTEM', 'Jeda ' + (delay/1000) + 's sebelum SYNTHESIS' + (freeish ? ' (free-tier guard)' : '') + '...');
+            /* Free: tunggu sisa GAP Pollinations agar SYNTHESIS tidak langsung 429 setelah agen terakhir. */
+            var delay = freeish ? Math.max(3000, (typeof nxPollWaitMs === 'function' ? nxPollWaitMs() : 0) + 1500) : 800;
+            if (freeish && delay < 20000) delay = Math.max(delay, 20000);
+            logEvent('SYSTEM', 'Jeda ' + Math.round(delay/1000) + 's sebelum SYNTHESIS' + (freeish ? ' (free-tier GAP guard)' : '') + '...');
             await sleep(delay);
         }
         
