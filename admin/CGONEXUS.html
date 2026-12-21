@@ -6006,7 +6006,7 @@ const UI_HINT_ID = 'ANTARMUKA (opsional, hemat): kode -> [UI:CODE|bahasa]...[/UI
 const UI_HINT_EN = 'INTERFACE (optional, sparing): code -> [UI:CODE|language]...[/UI:CODE] or a normal code block; chart -> [UI:CHART|{valid Chart.js JSON}] (one tag, no functions/comments); fatal risk or serious contradiction -> [UI:ALERT|short sentence] (max once); short supporting note -> [UI:NOTE]...[/UI:NOTE]. Never put tags inside code blocks.';
 function uiHint() { return (settings.lang === 'en' ? UI_HINT_EN : UI_HINT_ID) + (window.__nxpHint ? (function () { try { return window.__nxpHint(settings.lang === 'en'); } catch (e) { return ''; } })() : '') + (window.__nxdHint ? (function () { try { return window.__nxdHint(settings.lang === 'en'); } catch (e) { return ''; } })() : '') + (window.__nxrHint ? (function () { try { return window.__nxrHint(settings.lang === 'en'); } catch (e) { return ''; } })() : ''); }
 
-function getSystemPrompt() { return getSystemPromptBase() + nxRuntimeBlock() + '\n\n' + uiHint(); }
+function getSystemPrompt() { return getSystemPromptBase() + nxRuntimeBlock() + '\n\n' + uiHint() + (typeof nxCouncilLiteBlock === 'function' ? nxCouncilLiteBlock() : ''); }
 function getSystemPromptBase() {
     if (settings.lang === 'en') return SYSTEM_PROMPTS.en;
     if (settings.lang === 'id') return SYSTEM_PROMPTS.id;
@@ -9424,6 +9424,27 @@ async function runMultiAgentDiscussion(compiledPrompt) {
     logEvent('SYSTEM', agentDiscussionAborted ? 'Multi-Agent panel stopped.' : 'Multi-Agent panel done.');
 }
 
+/* ── DEWAN-RINGKAS: 1 pesan Dewan penuh = 4 agen × ronde + Cortex + Sintesis (default 10 request).
+      Jalur gratis tanpa key hanya ±6 req/menit (OVH 2/model) dan 1 req/45 dtk (Pollinations) → Dewan penuh pasti kena limit.
+      Tanpa key (atau rute terakhir jatuh ke keyless) pesan dijawab dengan SATU request. Paksa penuh: window.NX_COUNCIL_FULL = true. */
+function nxCouncilNeedsLite() {
+    try {
+        if (window.NX_COUNCIL_FULL === true || localBrainActive) return false;
+        const prov = settings.provider, p = PROVIDERS[prov];
+        if (!(prov === 'pollinations' || prov === 'gemini' || (p && p.free))) return false;
+        const key = ((settings.keys[prov] || '') + '').trim();
+        if (!key) return true;
+        const R = window.NX_ROUTE;
+        return !!(R && R.prov === prov && Date.now() - R.at < 600000 && /OVH|Pollinations|Keyless/i.test(R.short || ''));
+    } catch (e) { return false; }
+}
+function nxCouncilLiteBlock() {
+    if (!window.__nxCouncilLite) return '';
+    return '\n\n[MODE DEWAN-RINGKAS] Hanya 1 request AI yang dipakai untuk pesan ini (batas jalur gratis). ' +
+        'Jangan mengklaim lima agen dijalankan terpisah. Untuk sapaan atau pertanyaan sederhana, jawab langsung dan singkat. ' +
+        'Untuk pertanyaan substansial, jawab dalam satu respons dengan menimbang sudut pandang Dewan secara ringkas: ' +
+        'teori/model formal (Nova), kelayakan & eksperimen (Flux), ketahanan & risiko (CGO), kritik/celah argumen (Lyric), lalu satu kesimpulan.';
+}
 async function sendMultiAgentMessage() {
     const userText = chatInput.value.trim();
     if (!userText || isGenerating) return;
@@ -9447,6 +9468,12 @@ async function sendMultiAgentMessage() {
         try { console.warn('[ROBUST] multi system command', e); } catch (x) {}
     }
 
+    if (nxCouncilNeedsLite()) {
+        try { logEvent('SYSTEM', '[DEWAN-RINGKAS] Jalur AI gratis/keyless: Dewan penuh butuh ±' + (4 * (parseInt((document.getElementById('agent-rounds-select') || {}).value, 10) || 2) + 2) + ' request, batas gratis ±6/menit. Pesan dijawab 1 request.'); showToast('Dewan ringkas: 1 request (jalur gratis terbatas)', 2600); } catch (e) {}
+        window.__nxCouncilLite = true;
+        try { await sendMessage(true); } finally { window.__nxCouncilLite = false; }
+        return;
+    }
     if (localBrainActive) {   // v6.9.4 soft guard: ≤2 ronde OK; >2 butuh UNLOCK (anti VRAM/overheat)
         const sel = document.getElementById('agent-rounds-select');
         const r = parseInt(sel && sel.value, 10) || 1;
