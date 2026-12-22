@@ -3203,7 +3203,7 @@ body[data-swarm][data-busy] #nx10-cons{display:inline-flex}
      - Zero regression: Pharma, Omni, Rare, payload registry, chart whitelist, rules utuh
    ================================================================ */
 
-const APP_VERSION = '10.0.14-titanium-gemini-failover';
+const APP_VERSION = '10.0.14-titanium-ctx-resilience';
 const STORAGE_KEY = 'spc_ai_v40';
 const ARTIFACT_CACHE_KEY = 'spc_artifacts_v40';
 const MAX_HISTORY = 18;
@@ -3310,8 +3310,8 @@ const PROVIDERS = {
             free:    'https://text.pollinations.ai/openai',
             premium: 'https://gen.pollinations.ai/v1/chat/completions'
         },
-        DEFAULT_MODEL:      'openai-fast',
-        FALLBACK_MODEL:     'openai-fast',
+        DEFAULT_MODEL:      'mistral',
+        FALLBACK_MODEL:     'mistral',
         MAX_RETRIES:        3,
         BASE_DELAY_MS:      1000,
         MAX_DELAY_MS:       8000,
@@ -3327,15 +3327,14 @@ const PROVIDERS = {
             'claude-hybridspace', 'claude-fast', 'claude-large',
             'llamascout', 'phi'
         ],
-        defaultModel: 'openai-fast',
+        defaultModel: 'mistral',
 
         // Model aman tier gratis; 'openai' di akhir (sering 400 invalid alias)
         freeSafeModels: [
-            'openai-fast', 'gpt-oss', 'mistral', 'openai-large',
-            'qwen-coder', 'deepseek', 'grok',
-            'gemini-flash-lite-3.1',
-            'perplexity-fast', 'perplexity-reasoning',
-            'openai'
+            'mistral', 'deepseek', 'qwen-coder', 'gpt-oss',
+            'perplexity-fast', 'gemini-flash-lite-3.1',
+            'openai-large', 'grok', 'perplexity-reasoning',
+            'openai-fast', 'openai'
         ],
 
         // ============ HELPER ============
@@ -3527,7 +3526,7 @@ const PROVIDERS = {
         name: 'Google Gemini',
         free: false,
         /* default cadangan; daftar nyata diisi ListModels per-key (nxGeminiDiscover) */
-        models: ['gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-pro-latest'],
+        models: ['gemini-flash-latest', 'gemini-1.5-flash', 'gemini-1.5-pro', 'gemini-pro-latest'],
         defaultModel: 'gemini-flash-latest',
         build: (key, model) => ({
             endpoint: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`,
@@ -6863,6 +6862,58 @@ function trimMiddle(text, maxTokens) {
     return text.slice(0, head) + '\n…[konteks dipangkas oleh Token Budgeter]…\n' + text.slice(-tail);
 }
 // Riwayat chat -> apiHistory (dipakai builder API dan builder lokal)
+/* ─── NEXUS AI RESILIENCE v1.0.0 — anti Context Overload + mode ringan (aditif, zero-regresi) ─── */
+const NX_API_CTX_BUDGET = 12000;
+const NX_API_SYS_LIGHT = 900;
+const NX_API_SYS_HEAVY = 2800;
+const NX_API_KEEP_TURNS = 8;
+function nxIsLightPrompt(text) {
+    const t = String(text || '').trim();
+    if (!t) return true;
+    if (t.length > 280) return false;
+    if (/```|scene3d|nexuspharma|\b(kode|code|3d|analisis|analysis|refactor|implement|debug)\b/i.test(t)) return false;
+    return /^(hai|halo|hello|hi|hey|apa kabar|siapa (kamu|anda)|thanks|terima kasih|ok|oke|test|ping)\b/i.test(t) || t.split(/\s+/).length <= 12;
+}
+function nxLightSystemPrompt(base) {
+    const core = 'Kamu adalah NEXUS. Jawab singkat, ramah, akurat. Jangan mengarang fakta. Mode chat ringan — tanpa laporan modul panjang.';
+    const b = String(base || '');
+    if (!b) return core;
+    return core + '\n\n' + trimMiddle(b, NX_API_SYS_LIGHT);
+}
+function fitApiContext(systemPrompt, userContent, history, opts) {
+    opts = opts || {};
+    const light = !!opts.light;
+    const budget = opts.budget || NX_API_CTX_BUDGET;
+    const sysBudget = light ? NX_API_SYS_LIGHT : NX_API_SYS_HEAVY;
+    const sys = trimMiddle(String(systemPrompt || ''), sysBudget);
+    const usr = trimMiddle(String(userContent || ''), Math.max(500, Math.floor(budget * 0.35)));
+    let remain = budget - estimateTokens(sys) - estimateTokens(usr) - 80;
+    const hist = Array.isArray(history) ? history.slice() : [];
+    const kept = [];
+    for (let i = hist.length - 1; i >= 0 && remain > 80; i--) {
+        const m = hist[i];
+        if (!m || !m.content) continue;
+        const content = trimMiddle(m.content, Math.min(1200, remain - 20));
+        const cost = estimateTokens(content) + 6;
+        if (cost > remain) continue;
+        kept.unshift({ role: m.role === 'assistant' ? 'assistant' : 'user', content: content });
+        remain -= cost;
+        if (kept.length >= (light ? 4 : NX_API_KEEP_TURNS) * 2) break;
+    }
+    while (kept.length && kept[0].role !== 'user') kept.shift();
+    try {
+        const dropped = hist.length - kept.length;
+        if (dropped > 0) logEvent('SYSTEM', '[CTX] history dipangkas untuk request: simpan ' + kept.length + '/' + hist.length + ' pesan (sisa estimasi ~' + remain + ' token)');
+    } catch (e) {}
+    return { system: sys, user: usr, history: kept, light: light, remain: remain };
+}
+function nxAdaptiveMaxTokens(userText, confMax) {
+    const heavy = !nxIsLightPrompt(userText);
+    const base = typeof confMax === 'number' && confMax > 0 ? confMax : 4096;
+    if (heavy) return Math.min(base, 4096);
+    return Math.min(base, 1024);
+}
+
 function collectApiHistory() {
     const apiHistory = [];
     chatHistory.slice(0, -1).filter(m => m.role === 'user' || m.role === 'assistant').slice(-MAX_HISTORY).forEach(m => {
@@ -7234,7 +7285,7 @@ async function nxPollModelFallback(res, endpoint, opts) {
         const P = PROVIDERS.pollinations;
         NX_POLL.bad.add(body.model);
         /* urutan: model yang biasanya gratis dulu; yang berpotensi berbayar (grok, openai-large) paling akhir */
-        const PREF = ['mistral', 'deepseek', 'openai-fast', 'qwen-coder', 'gemini-flash-lite-3.1', 'perplexity-fast', 'openai', 'perplexity-reasoning', 'grok', 'openai-large'];
+        const PREF = ['mistral', 'deepseek', 'qwen-coder', 'gpt-oss', 'perplexity-fast', 'gemini-flash-lite-3.1', 'openai-fast', 'openai', 'perplexity-reasoning', 'grok', 'openai-large'];
         const safe = P.freeSafeModels || [];
         const ordered = PREF.filter(m => safe.indexOf(m) !== -1).concat(safe.filter(m => PREF.indexOf(m) === -1));
         const cands = [NX_POLL.good].concat(ordered)
@@ -7274,7 +7325,7 @@ async function nxPollModelFallback(res, endpoint, opts) {
    balasan ≤ 1.500 token; nama "openai-fast" / "gpt-oss" tetap diterima. OVH keyless: 2 request / menit per IP per model. */
 const NX_FREE = { GAP: 45000, last: 0, blockedUntil: 0, fails: 0, queue: Promise.resolve(), budget: 30000, sent: 0, maxChars: 15500 };
 const NX_DEG = { until: 0, count: 0 };
-const NX_FREE_MODELS = ['openai-fast', 'gpt-oss', 'mistral', 'openai'];   /* openai terakhir: sering ditolak server; diingat 10 menit bila 400 */
+const NX_FREE_MODELS = ['mistral', 'gpt-oss', 'deepseek', 'qwen-coder', 'openai-fast', 'openai'];   /* openai* di akhir: sering 400 invalid alias */
 function nxAbortErr() { return new DOMException('Aborted by operator', 'AbortError'); }
 function nxPollWaitMs() { const n = Date.now(); return Math.max(0, NX_FREE.last + NX_FREE.GAP - n, NX_FREE.blockedUntil - n); }
 function nxPollModel() {
@@ -7292,8 +7343,10 @@ function nxFitPrompt(msgs, limit) {
 }
 function nxFreeBackoff(raSec) {
     NX_FREE.fails++;
+    /* Soft start: gagal pertama 20–45 dtk; naik bertahap, maks 120 dtk (bukan 300). Hormati Retry-After bila masuk akal. */
     var base = raSec > 0 ? Math.min(Math.max(raSec, 15), 120) * 1000
         : Math.min(20000 * Math.pow(1.6, Math.min(NX_FREE.fails - 1, 4)), 120000);
+    /* Jangan di bawah sisa GAP alami antar request */
     var gapLeft = Math.max(0, (NX_FREE.last + NX_FREE.GAP) - Date.now());
     var w = Math.max(base, gapLeft);
     NX_FREE.blockedUntil = Math.max(NX_FREE.blockedUntil, Date.now() + w);
@@ -7386,17 +7439,17 @@ async function nxCallProvider(prov, messages, sig, reasons) {
                 let d = ''; try { const j = await r.clone().json(); d = (j && j.error && j.error.message) || (j && j.message) || ''; } catch (e) {}
                 if (r.status === 429) {
                     const ra = parseFloat(r.headers.get('retry-after')) || 0;
-                    /* OVH/anon: ~2 req/menit/IP — 429 satu model ≈ kuota IP; jangan tembak model lain beruntun */
-                    const coolMs = Math.min(Math.max(ra || 60, 60), 180) * 1000;
+                    /* OVH/anon: ~2 req/menit/IP — 429 ≈ kuota IP; jeda seluruh model, default 35 dtk (bukan 60–180). */
+                    const coolMs = Math.min(Math.max(ra || 35, 25), 90) * 1000;
                     s.cool = Date.now() + coolMs;
                     if (prov.id === 'ovh' || prov.rpm) {
                         prov.models.forEach(function (mm) { nxMS(prov.id, mm).cool = Math.max(nxMS(prov.id, mm).cool || 0, Date.now() + coolMs); });
-                        reasons.push(prov.short + ' ' + m + ': HTTP 429 rate-limit — seluruh model provider dijeda ' + Math.round(coolMs / 1000) + ' dtk' + (d ? ' • ' + String(d).slice(0, 60) : ''));
+                        reasons.push(prov.short + ' ' + m + ': HTTP 429 rate-limit — provider dijeda ' + Math.round(coolMs / 1000) + ' dtk' + (d ? ' • ' + String(d).slice(0, 60) : ''));
                         clearTimeout(tm);
                         if (sig) { try { sig.removeEventListener('abort', onAb); } catch (e) {} }
                         break;
                     }
-                } else { s.cool = Date.now() + 30000; }
+                } else { s.cool = Date.now() + 20000; }
                 reasons.push(prov.short + ' ' + m + ': HTTP ' + r.status + (d ? ' • ' + String(d).slice(0, 80) : ''));
             }
         } catch (e) {
@@ -7498,6 +7551,7 @@ async function nxAutoRoute(messages, sig, pollEndpoint, reasons) {
         let r = null;
         if (prov.id === 'pollinations') {
             const wait = nxPollWaitMs();
+            /* Tunggu giliran (maks GAP) daripada skip→degradasi. Skip hanya jika jeda > GAP+10s (benar-benar cooldown panjang). */
             if (wait > NX_FREE.GAP + 10000) {
                 skippedSlot = true;
                 reasons.push('Pollinations: cooldown ' + Math.ceil(wait / 1000) + ' dtk (melebihi batas giliran)');
@@ -7559,7 +7613,7 @@ function nxEarliestMs() {
     });
     return w.length ? Math.min.apply(null, w) : 15000;
 }
-function nxDegradeSecs() { return Math.ceil(Math.min(Math.max(nxEarliestMs(), 10000), 90000) / 1000); }
+function nxDegradeSecs() { return Math.ceil(Math.min(Math.max(nxEarliestMs(), 8000), 45000) / 1000); }
 function nxRouterStatus() {
     const now = Date.now(), o = { providers: {}, pollinations: { waitSec: Math.ceil(nxPollWaitMs() / 1000), modelDitolak: [...NX_POLL.bad], terkirim: NX_FREE.sent }, gemini: {} };
     NX_ROUTER.providers.forEach(p => {
@@ -7604,10 +7658,8 @@ function nxGemRank(id) {
     const ver = parseFloat((/^gemini-(\d+(?:\.\d+)?)/.exec(id) || [])[1] || 0);
     const lite = /lite/.test(id), pro = /pro/.test(id), flash = /flash/.test(id);
     const prev = /preview|exp|\d{2}-\d{2}$|-\d{3}$/.test(id), latest = /latest/.test(id);
-    /* Prioritas: alias -latest (paling stabil) → flash-lite → flash → pro.
-       Versi sangat tinggi (3.8+) boleh, tapi di bawah alias latest agar tidak timeout di key free. */
-    const fam = latest ? 0 : (lite ? 1 : ((flash && !pro) ? 2 : pro ? 3 : 4));
-    return fam * 1000 + (prev ? 400 : 0) - Math.min(ver, 4.0) * 8;
+    const fam = (flash && !lite) ? 0 : lite ? 1 : pro ? 2 : 3;
+    return fam * 1000 + (prev ? 300 : 0) + (latest ? 150 : 0) - ver * 10;      /* flash stabil terbaru dulu → alias -latest → preview; lalu lite, pro */
 }
 async function nxGeminiDiscover(key, force) {
     if (!force && NX_GEM.list && Date.now() - NX_GEM.at < 1800000) return NX_GEM.list;
@@ -7635,17 +7687,14 @@ async function nxGeminiDiscover(key, force) {
 function nxGemCands(skip) {
     const now = Date.now();
     /* Jangan hardcode 2.5 — key baru sering 404. Utamakan ListModels; cadangan = alias stabil. */
-    return [nxResolveModel('gemini')].concat(NX_GEM.list || []).concat([
-        'gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite',
-        'gemini-3.8-flash', 'gemini-pro-latest', 'gemini-2.5-flash'
-    ]).filter((m, i, a) => m && a.indexOf(m) === i && !NX_GEM.dead.has(m) && !(skip && skip.indexOf(m) !== -1) && !((NX_GEM.cool[m] || 0) > now));
+    return [nxResolveModel('gemini')].concat(NX_GEM.list || []).concat(['gemini-flash-latest', 'gemini-1.5-flash', 'gemini-pro-latest', 'gemini-1.5-pro'])
+        .filter((m, i, a) => m && a.indexOf(m) === i && !NX_GEM.dead.has(m) && !(skip && skip.indexOf(m) !== -1) && !((NX_GEM.cool[m] || 0) > now));
 }
-async function nxTimedFetch(url, opts, sig, timeoutMs) {
+async function nxTimedFetch(url, opts, sig) {
     const ctl = new AbortController(); let timed = false;
     const onAb = () => { try { ctl.abort(); } catch (e) {} };
     if (sig) sig.addEventListener('abort', onAb, { once: true });
-    const limit = (timeoutMs > 0 ? timeoutMs : NX_ROUTER.timeout);
-    const tm = setTimeout(() => { timed = true; try { ctl.abort(); } catch (e) {} }, limit);
+    const tm = setTimeout(() => { timed = true; try { ctl.abort(); } catch (e) {} }, NX_ROUTER.timeout);
     try {
         const r = await fetch(url, Object.assign({}, opts, { signal: ctl.signal }));
         clearTimeout(tm);
@@ -7662,7 +7711,6 @@ async function nxGemErrDetail(r) { try { const j = await r.clone().json(); retur
 /* satu model: compat → (native bila perlu). Hasil {ok:Response} atau {fail:'dead'|'429'|'auth'|'other'} */
 async function nxGeminiTry(req, bodyStr, messages, key, m, sig, reasons) {
     let tryNative = true;
-    const GEM_TRY_MS = 18000;   /* fail-fast per model agar bisa giliran kandidat lain */
     try {
         try { logEvent('SYSTEM', '[ROUTER] coba Gemini (OpenAI-compatible) · ' + m); } catch (e) {}
         const t0 = Date.now();
@@ -7670,7 +7718,7 @@ async function nxGeminiTry(req, bodyStr, messages, key, m, sig, reasons) {
             method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store',
             headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
             body: JSON.stringify({ model: m, messages: messages, stream: true, temperature: NX_ROUTER.temperature })
-        }, sig, GEM_TRY_MS);
+        }, sig);
         if (x.r.ok) {
             const okr = await nxNormalizeOk(x.r, Math.max(5000, NX_ROUTER.timeout - (Date.now() - t0)));
             if (okr) { req.parse = 'openai'; nxMarkRoute('Gemini', 'dipakai: Google Gemini (OpenAI-compatible) · ' + m); return { ok: okr }; }
@@ -7692,7 +7740,7 @@ async function nxGeminiTry(req, bodyStr, messages, key, m, sig, reasons) {
         try {
             try { logEvent('SYSTEM', '[ROUTER] coba Gemini (native) · ' + m); } catch (e) {}
             const url = String(req.endpoint).replace(/models\/[^:]+:/, 'models/' + encodeURIComponent(m) + ':');
-            const x = await nxTimedFetch(url, { method: 'POST', headers: req.headers || { 'Content-Type': 'application/json' }, body: bodyStr }, sig, GEM_TRY_MS);
+            const x = await nxTimedFetch(url, { method: 'POST', headers: req.headers || { 'Content-Type': 'application/json' }, body: bodyStr }, sig);
             if (x.r.ok) { req.parse = 'gemini'; nxMarkRoute('Gemini', 'dipakai: Google Gemini (native) · ' + m); return { ok: x.r }; }
             const d = await nxGemErrDetail(x.r);
             reasons.push('Gemini(native) ' + m + ': HTTP ' + x.r.status + (d ? ' • ' + d : ''));
@@ -7720,7 +7768,7 @@ async function nxGeminiRoute(req, bodyStr, sig) {
                 if (!NX_GEM.list || Date.now() - NX_GEM.at > 1800000) await nxGeminiDiscover(key, !NX_GEM.list);
             } catch (e) { try { logEvent('SYSTEM', '[GEMINI] discover gagal: ' + ((e && e.message) || e)); } catch (z) {} }
             let cands = nxGemCands(), tried = [], discovered = !!NX_GEM.list;
-            for (let idx = 0; idx < cands.length && tried.length < 5; idx++) {
+            for (let idx = 0; idx < cands.length && tried.length < 4; idx++) {
                 const m = cands[idx]; tried.push(m);
                 const res = await nxGeminiTry(req, bodyStr, messages, key, m, sig, reasons);
                 if (res.ok) {
@@ -7732,22 +7780,13 @@ async function nxGeminiRoute(req, bodyStr, sig) {
                     if (!discovered) { discovered = true; await nxGeminiDiscover(key, true); cands = cands.slice(0, idx + 1).concat(nxGemCands(tried)); }
                     continue;
                 }
-                if (res.fail === '429') { NX_GEM.cool[m] = Date.now() + 45000; continue; }   /* kuota model → coba model lain */
-                if (res.fail === 'auth') break;                                              /* key invalid → jangan buang waktu */
-                /* timeout / Failed to fetch / other: jeda model ini singkat, LANJUT kandidat berikutnya (jangan break!) */
-                NX_GEM.cool[m] = Date.now() + 90000;
-                try { logEvent('SYSTEM', '[GEMINI] ' + m + ' gagal (' + (res.fail || 'other') + ') → coba model lain'); } catch (e) {}
-                continue;
+                if (res.fail === '429') { NX_GEM.cool[m] = Date.now() + 60000; continue; }   /* kuota tiap model terpisah → coba model lain */
+                break;                                                                       /* auth/jaringan/lainnya → jalur keyless */
             }
         } else if (!key) { reasons.push('Gemini: API key kosong'); }
         req.parse = 'openai';
-        try { logEvent('SYSTEM', '[ROUTER] Gemini gagal setelah ' + (tried && tried.length || 0) + ' model → auto-router keyless'); } catch (e) {}
-        /* Jangan tahan user di DEG lama bila penyebab = jaringan/timeout model; biarkan coba keyless */
-        if (NX_DEG.until > Date.now()) {
-            var allNet = (reasons || []).length > 0 && (reasons || []).every(function (s) { return /waktu habis|Failed to fetch|network|tak terjangkau|TypeError/i.test(String(s)); });
-            if (allNet) NX_DEG.until = 0;
-            else return nxDegradedResponse(reasons.concat(['masih dalam jeda pemulihan']), Math.ceil((NX_DEG.until - Date.now()) / 1000));
-        }
+        try { logEvent('SYSTEM', '[ROUTER] Gemini gagal → auto-router keyless'); } catch (e) {}
+        if (NX_DEG.until > Date.now()) return nxDegradedResponse(reasons.concat(['masih dalam jeda pemulihan']), Math.ceil((NX_DEG.until - Date.now()) / 1000));
         const r = await nxAutoRoute(messages, sig, null, reasons);
         if (r) return r;
         if (sig && sig.aborted) throw nxAbortErr();
@@ -7757,8 +7796,18 @@ async function nxGeminiRoute(req, bodyStr, sig) {
     });
 }
 function nxKeylessReq(messages) {
-    var pm = (typeof nxPollModel === 'function' && nxPollModel()) || 'openai-fast';
-    return { endpoint: 'https://text.pollinations.ai/openai', headers: { 'Content-Type': 'application/json' }, body: { model: pm, stream: true, messages: messages }, parse: 'openai', nxKeyless: true };
+    var pm = (typeof nxPollModel === 'function' && nxPollModel()) || 'mistral';
+    /* Trim system jika mode ringan — cegah overload di jalur keyless */
+    try {
+        if (Array.isArray(messages) && messages.length && messages[0].role === 'system' && typeof nxIsLightPrompt === 'function') {
+            const lastUser = messages.filter(function (m) { return m.role === 'user'; }).pop();
+            if (lastUser && nxIsLightPrompt(lastUser.content) && typeof nxLightSystemPrompt === 'function') {
+                messages = messages.slice();
+                messages[0] = { role: 'system', content: nxLightSystemPrompt(messages[0].content) };
+            }
+        }
+    } catch (e) {}
+    return { endpoint: 'https://text.pollinations.ai/openai', headers: { 'Content-Type': 'application/json' }, body: { model: pm, stream: true, messages: messages, max_tokens: 2048 }, parse: 'openai', nxKeyless: true };
 }
 /* Custom Model ID: bersihkan sisa ID provider lain (mis. "community/..." dari Pollinations di Gemini → 404) */
 function nxResolveModel(prov) {
@@ -7767,8 +7816,8 @@ function nxResolveModel(prov) {
     let m = raw;
     if (prov === 'gemini' && m) {
         m = m.replace(/^models\//i, '');
-        /* 2.0-flash* dimatikan. 2.5 biarkan jika ListModels/user memilih — 404 ditangani via NX_GEM.dead */
-        if (!/^gemini-[a-z0-9][a-z0-9.\-]*$/i.test(m) || /^gemini-2\.0-flash(-001|-lite)?$/i.test(m) || (window.NX_GEM && window.NX_GEM.dead.has(m))) m = '';
+        /* 2.0-flash* dimatikan; 2.5 sering 404 untuk key baru → anggap kosong sampai ListModels mengisi */
+        if (!/^gemini-[a-z0-9][a-z0-9.\-]*$/i.test(m) || /^gemini-2\.0-flash(-001|-lite)?$/i.test(m) || /^gemini-2\.5-(flash|pro|flash-lite)(-\d+)?$/i.test(m) || /^gemini-3(\.\d+)?-flash(-lite)?$/i.test(m) || (window.NX_GEM && window.NX_GEM.dead.has(m))) m = '';
     } else if (prov === 'pollinations' && m) {
         if (/community\//i.test(m) || /[:\s]/.test(m)) m = '';
     }
@@ -7886,6 +7935,11 @@ async function nxOvhFallbackOnce(bodyStr, outerSignal) {
         if (outerSignal) outerSignal.removeEventListener('abort', onAbort);
     }
     NX_OVH.all429 = tried > 0 && n429 === tried;
+    if (NX_OVH.all429) {
+        const cool = Math.min(Math.max(NX_OVH.retryAfter || 180, 60), 300) * 1000;
+        NX_OVH.until = Date.now() + cool;
+        try { logEvent('SYSTEM', '[OVH] latch cooldown ' + Math.round(cool / 1000) + ' dtk (semua model 429)'); } catch (e) {}
+    }
     return null;
 }
 function nxSleepAbortable(ms, sig) {
@@ -7901,9 +7955,10 @@ function nxSleepAbortable(ms, sig) {
 async function nxOvhFallback(bodyStr, outerSignal) {
     let r = await nxOvhFallbackOnce(bodyStr, outerSignal);
     if (r || !NX_OVH.all429 || (outerSignal && outerSignal.aborted)) return r;
-    const wait = Math.min(Math.max(NX_OVH.retryAfter || 40, 5), 60);
+    /* Anonim ~2 req/menit/IP/model → cooldown 180 dtk default; hormati Retry-After bila ada */
+    const wait = Math.min(Math.max(NX_OVH.retryAfter || 180, 60), 300);
     try { logEvent('SYSTEM', '[OVH] semua model kena batas (HTTP 429, jatah gratis 2 permintaan/menit per IP) → menunggu ' + wait + ' dtk lalu coba lagi'); } catch (e) {}
-    try { showToast('OVH kena batas gratis — menunggu ' + wait + ' dtk lalu mencoba lagi', Math.min(wait * 1000, 6000), true); } catch (e) {}
+    try { showToast('OVH kena batas gratis — menunggu ' + wait + ' dtk lalu mencoba lagi', Math.min(wait * 1000, 8000), true); } catch (e) {}
     const first = NX_OVH.lastReasons.slice();
     await nxSleepAbortable(wait * 1000, outerSignal);
     if (outerSignal && outerSignal.aborted) return null;
@@ -8165,20 +8220,29 @@ function buildRequest(compiledPrompt, systemPrompt, forceOnline) {
         throw new Error(`${p.name} requires an API key. Open Settings.`);
     }
 
-    const apiHistory = collectApiHistory();
-    if (settings.provider === 'gemini' && !key) return nxKeylessReq([{ role: 'system', content: systemPrompt }, ...apiHistory, { role: 'user', content: compiledPrompt }]);
+    /* Anti Context Overload: trim history/system untuk request saja — chatHistory localStorage utuh */
+    const rawHistory = collectApiHistory();
+    const lightMode = (typeof nxIsLightPrompt === 'function') && nxIsLightPrompt(compiledPrompt);
+    const ctx = (typeof fitApiContext === 'function')
+        ? fitApiContext(systemPrompt, compiledPrompt, rawHistory, { light: lightMode })
+        : { system: systemPrompt, user: compiledPrompt, history: rawHistory };
+    const apiHistory = ctx.history;
+    const sysForReq = lightMode && typeof nxLightSystemPrompt === 'function' ? nxLightSystemPrompt(ctx.system) : ctx.system;
+    const userForReq = ctx.user;
+    const maxTok = typeof nxAdaptiveMaxTokens === 'function' ? nxAdaptiveMaxTokens(userForReq, conf.maxTokens || 8192) : (conf.maxTokens || 8192);
+    if (settings.provider === 'gemini' && !key) return nxKeylessReq([{ role: 'system', content: sysForReq }, ...apiHistory, { role: 'user', content: userForReq }]);
 
     // Anthropic
     if (conf.isAnthropic) {
-        const msgs = [...apiHistory, { role: 'user', content: compiledPrompt }];
+        const msgs = [...apiHistory, { role: 'user', content: userForReq }];
         return {
             endpoint: conf.endpoint,
             headers: { 'Content-Type': 'application/json', ...conf.headers },
             body: {
                 model: conf.model,
-                max_tokens: conf.maxTokens || 8192,
+                max_tokens: maxTok,
                 stream: true,
-                system: systemPrompt,
+                system: sysForReq,
                 messages: msgs.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }))
             },
             parse: 'anthropic'
@@ -8187,14 +8251,14 @@ function buildRequest(compiledPrompt, systemPrompt, forceOnline) {
 
     // Gemini
     if (conf.isGemini) {
-        const contents = [...apiHistory, { role: 'user', content: compiledPrompt }].map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
+        const contents = [...apiHistory, { role: 'user', content: userForReq }].map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
         return {
             endpoint: conf.endpoint,
             headers: { 'Content-Type': 'application/json' },
             body: {
-                systemInstruction: { parts: [{ text: systemPrompt }] },
+                systemInstruction: { parts: [{ text: sysForReq }] },
                 contents,
-                generationConfig: { temperature: 0.7 }
+                generationConfig: { temperature: 0.7, maxOutputTokens: maxTok }
             },
             parse: 'gemini'
         };
@@ -8207,10 +8271,11 @@ function buildRequest(compiledPrompt, systemPrompt, forceOnline) {
         body: {
             model: conf.model,
             stream: true,
+            max_tokens: maxTok,
             messages: [
-                { role: 'system', content: systemPrompt },
+                { role: 'system', content: sysForReq },
                 ...apiHistory,
-                { role: 'user', content: compiledPrompt }
+                { role: 'user', content: userForReq }
             ]
         },
         parse: 'openai'
@@ -8388,7 +8453,14 @@ async function sendMessage(forceNormal) {
 
         // FIX EMPTY RESPONSE: deteksi AI mogok / context overload / token limit
         if (!String(fullAiResponse || '').trim()) {
-            const emptyMsg = '[CRITICAL] AI tidak memberikan respon (Context Overload / Limit Token). Silakan klik tombol \'Clear History\' untuk memulai sesi baru.';
+            /* Bedakan penyebab: limit token vs timeout vs 429 vs kosong generik */
+            let why = 'respons kosong dari provider';
+            try {
+                const st = (typeof nxRouterStatus === 'function') ? nxRouterStatus() : null;
+                const route = window.NX_ROUTE || null;
+                if (route && route.note) why = route.note;
+            } catch (e) {}
+            const emptyMsg = '[CRITICAL] AI tidak memberikan respon (' + why + '). Kemungkinan: limit token, timeout, atau rate-limit. Coba: (1) Clear History jika percakapan sangat panjang, (2) tunggu cooldown lalu Retry, (3) isi API key Gemini yang valid di Pengaturan.';
             stream.fail('<p class="err">' + emptyMsg + '</p>');
             setStatus('error');
             logEvent('ERROR', emptyMsg);
@@ -9382,7 +9454,7 @@ async function runMultiAgentDiscussion(compiledPrompt) {
                 const freeish = (p && p.free && !key) || (settings.provider === 'pollinations' && !key);
                 const lastTx = agentTranscript.length ? (agentTranscript[agentTranscript.length - 1].text || '') : '';
                 const len = lastTx.length;
-                /* Free path: hormati GAP Pollinations (45 dtk) antar giliran agen */
+                /* Free path: hormati GAP Pollinations (45 dtk) antar giliran agen — jika tidak, request ke-2 langsung 429/limit. */
                 let ms = freeish ? Math.max(NX_FREE.GAP + 1500, 47000) : 1200;
                 if (!freeish && len > 400) ms += Math.min(2800, Math.floor(len / 280) * 450);
                 if (freeish && len > 800) ms += Math.min(8000, Math.floor(len / 500) * 1000);
@@ -9408,6 +9480,7 @@ async function runMultiAgentDiscussion(compiledPrompt) {
             const p = PROVIDERS[settings.provider];
             const key = ((settings.keys[settings.provider] || '') + '').trim();
             const freeish = (p && p.free && !key) || (settings.provider === 'pollinations' && !key) || localBrainActive;
+            /* Free: tunggu sisa GAP Pollinations agar SYNTHESIS tidak langsung 429 setelah agen terakhir. */
             var delay = freeish ? Math.max(3000, (typeof nxPollWaitMs === 'function' ? nxPollWaitMs() : 0) + 1500) : 800;
             if (freeish && delay < 20000) delay = Math.max(delay, 20000);
             logEvent('SYSTEM', 'Jeda ' + Math.round(delay/1000) + 's sebelum SYNTHESIS' + (freeish ? ' (free-tier GAP guard)' : '') + '...');
