@@ -2,156 +2,247 @@
 <html lang="id">
 <head>
 <meta charset="UTF-8">
-<title>AI Design Swarm — Multi Cursor Canvas</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>31 AI Agents — UI Build Swarm</title>
 <style>
-  * { margin:0; padding:0; box-sizing:border-box; }
-  body { background:#0a0a0f; color:#e0e0e8; font-family:'Inter',system-ui,sans-serif; overflow:hidden; }
-  #canvas { display:block; cursor:crosshair; }
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { width:100%; height:100%; overflow:hidden; background:#090807; color:#f0ece6; font-family:'Inter',system-ui,-apple-system,sans-serif; }
+  #canvas { display:block; width:100vw; height:100vh; touch-action:none; }
 
-  .panel {
-    position:fixed; background:rgba(20,20,30,0.85); backdrop-filter:blur(12px);
-    border:1px solid rgba(255,255,255,0.08); border-radius:14px; padding:14px; z-index:10;
+  /* ===== TOP BAR ===== */
+  #topBar {
+    position:fixed; top:0; left:0; right:0; height:44px; z-index:20;
+    display:flex; align-items:center; justify-content:space-between; padding:0 12px;
+    background:linear-gradient(180deg, rgba(9,8,7,0.92) 0%, rgba(9,8,7,0.55) 75%, transparent 100%);
+    pointer-events:none;
   }
-  #ui { top:16px; left:16px; width:270px; }
-  #ui h1 { font-size:13px; font-weight:600; margin-bottom:10px; display:flex; align-items:center; gap:7px; }
-  #filePanel { top:16px; right:16px; width:250px; }
-  #filePanel h2 { font-size:12px; font-weight:600; margin-bottom:10px; display:flex; align-items:center; gap:6px; }
-  #filePanel h2 svg { opacity:.85; }
-
-  .dot { width:8px; height:8px; border-radius:50%; background:#4ade80; box-shadow:0 0 8px #4ade80; animation:pulse 1.6s infinite; }
-  @keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:.35 } }
-
-  #agents { display:flex; flex-direction:column; gap:5px; max-height:340px; overflow-y:auto; }
-  #agents::-webkit-scrollbar { width:4px } #agents::-webkit-scrollbar-thumb { background:#333; border-radius:2px }
-  .agent { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:8px; background:rgba(255,255,255,0.03); font-size:11.5px; }
-  .swatch { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
-  .agent .name { flex:1; }
-  .agent .role { color:#6b7280; font-size:10px; }
-  .agent .status { font-size:9.5px; color:#6b7280; text-transform:uppercase; letter-spacing:.5px; }
-  .agent .status.active { color:#4ade80; }
-
-  #controls { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); display:flex; gap:8px; z-index:10; }
-  button { background:rgba(30,30,45,0.9); color:#e0e0e8; border:1px solid rgba(255,255,255,0.1); padding:9px 16px; border-radius:10px; font-size:12px; cursor:pointer; font-family:inherit; transition:all .15s; }
-  button:hover { background:rgba(60,60,90,0.9); border-color:rgba(255,255,255,0.25); }
-  button.primary { background:#6366f1; border-color:#6366f1; }
-  button.primary:hover { background:#818cf8; }
-  button:disabled { opacity:.45; cursor:not-allowed; }
-  button.btn-flex { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
-  button.btn-flex svg { flex-shrink:0; }
-
-  #prompt { position:fixed; bottom:66px; left:50%; transform:translateX(-50%); display:flex; gap:8px; z-index:10; width:min(520px,90vw); }
-  #prompt input { flex:1; background:rgba(20,20,30,0.9); border:1px solid rgba(255,255,255,0.12); border-radius:10px; padding:10px 14px; color:#e0e0e8; font-size:12.5px; font-family:inherit; outline:none; }
-  #prompt input:focus { border-color:#6366f1; }
-
-  #info { position:fixed; bottom:16px; left:16px; background:rgba(20,20,30,0.85); backdrop-filter:blur(12px); border:1px solid rgba(255,255,255,0.08); border-radius:14px; padding:10px 12px; font-size:10.5px; color:#9ca3af; max-width:220px; line-height:1.6; z-index:10; }
-  #info b { color:#e0e0e8; }
-  .kbd { display:inline-block; background:rgba(255,255,255,0.08); border-radius:4px; padding:1px 5px; font-size:10px; font-family:monospace; }
-
-  #dropZone {
-    border:2px dashed rgba(99,102,241,0.4); border-radius:10px; padding:18px 12px;
-    text-align:center; cursor:pointer; transition:all .2s; font-size:11.5px; color:#9ca3af;
+  .top-group { display:flex; align-items:center; gap:6px; pointer-events:auto; }
+  .tab-btn {
+    background:rgba(255,255,255,0.045); color:#b8b2aa; border:1px solid rgba(255,255,255,0.08);
+    padding:5px 10px; border-radius:7px; font-size:10.5px; font-weight:500; cursor:pointer;
+    display:inline-flex; align-items:center; gap:5px; font-family:inherit; transition:.15s;
   }
-  #dropZone:hover, #dropZone.dragover { border-color:#6366f1; background:rgba(99,102,241,0.1); color:#e0e0e8; }
-  #dropText svg { display:block; margin:0 auto 6px; }
-  #fileInfo { font-size:11px; color:#4ade80; line-height:1.5; word-break:break-all; }
-  #fileInfo strong { color:#e0e0e8; }
-  #fileInfo svg { vertical-align:-2px; margin-right:4px; }
+  .tab-btn:hover { background:rgba(255,255,255,0.09); color:#fff; }
+  .tab-btn.active { background:rgba(255,122,61,0.16); border-color:rgba(255,122,61,0.45); color:#ffb38a; }
+  .tab-btn svg { flex-shrink:0; }
 
-  .token-section { margin-top:12px; padding-top:10px; border-top:1px solid rgba(255,255,255,0.08); }
-  .token-label { font-size:10.5px; color:#9ca3af; margin-bottom:6px; display:flex; align-items:center; gap:5px; }
-  #hfToken { width:100%; background:rgba(10,10,15,0.8); border:1px solid rgba(255,255,255,0.12); border-radius:8px; padding:7px 9px; color:#e0e0e8; font-size:11px; font-family:monospace; outline:none; }
-  #hfToken:focus { border-color:#6366f1; }
-  #saveTokenBtn { margin-top:6px; width:100%; padding:6px 10px; font-size:10.5px; }
-  #tokenStatus { font-size:10px; margin-top:5px; line-height:1.4; color:#9ca3af; }
-  #tokenStatus.ok { color:#4ade80; }
-  #tokenStatus.err { color:#fb7185; }
+  /* ===== TITLE BANNER (subtle) ===== */
+  #heroTitle {
+    position:fixed; top:50px; left:50%; transform:translateX(-50%);
+    text-align:center; z-index:15; pointer-events:none;
+    display:none;
+  }
+  #heroTitle .t1 { color:#ff7a3d; font-weight:800; font-size:clamp(15px,3.6vw,22px); letter-spacing:-0.02em; }
+  #heroTitle .t2 { color:#c9c2b8; font-weight:600; font-size:clamp(12px,2.8vw,17px); letter-spacing:-0.01em; }
+
+  /* ===== BUILD LOG DRAWER ===== */
+  #logDrawer {
+    position:fixed; top:48px; left:12px; width:min(310px, calc(100vw - 24px));
+    max-height:42vh; z-index:25; border-radius:12px; padding:10px 12px;
+    background:rgba(14,12,11,0.92); backdrop-filter:blur(14px);
+    border:1px solid rgba(255,255,255,0.09);
+    display:none; flex-direction:column; gap:4px;
+    box-shadow:0 12px 32px rgba(0,0,0,0.55);
+  }
+  #logDrawer.open { display:flex; }
+  #logDrawer h3 { font-size:10.5px; text-transform:uppercase; letter-spacing:.8px; color:#8c857c; display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; }
+  #logList { overflow-y:auto; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10px; line-height:1.55; color:#b7b0a7; }
+  #logList::-webkit-scrollbar { width:3px; }
+  #logList::-webkit-scrollbar-thumb { background:#3a3632; border-radius:2px; }
+  .log-line { display:flex; gap:6px; padding:1px 0; }
+  .log-time { color:#5e5850; flex-shrink:0; }
+  .log-tag { color:#ff9360; flex-shrink:0; }
+  .log-ok { color:#4ade80; }
+
+  /* ===== TOKEN / SETTINGS MODAL ===== */
+  #settingsModal {
+    position:fixed; inset:0; z-index:40; background:rgba(0,0,0,0.65);
+    display:none; align-items:center; justify-content:center; padding:16px;
+  }
+  #settingsModal.open { display:flex; }
+  .modal-card {
+    width:min(360px,100%); background:#141211; border:1px solid rgba(255,255,255,0.11);
+    border-radius:14px; padding:16px; box-shadow:0 20px 50px rgba(0,0,0,0.7);
+  }
+  .modal-card h3 { font-size:13px; margin-bottom:6px; display:flex; align-items:center; gap:6px; }
+  .modal-card p { font-size:11px; color:#9a938a; line-height:1.5; margin-bottom:10px; }
+  #hfToken {
+    width:100%; background:#0b0a09; border:1px solid rgba(255,255,255,0.13);
+    border-radius:8px; padding:8px 10px; color:#f0ece6; font-size:11.5px;
+    font-family:ui-monospace,monospace; outline:none; margin-bottom:8px;
+  }
+  #hfToken:focus { border-color:#ff7a3d; }
+  .modal-actions { display:flex; gap:8px; }
+  .modal-actions button { flex:1; padding:8px 12px; font-size:11.5px; border-radius:8px; cursor:pointer; border:1px solid rgba(255,255,255,0.12); background:rgba(255,255,255,0.06); color:#f0ece6; font-family:inherit; }
+  .modal-actions button.primary { background:#ff7a3d; border-color:#ff7a3d; color:#160b05; font-weight:600; }
+  #tokenMsg { font-size:10.5px; margin-top:8px; color:#9a938a; line-height:1.4; }
+  #tokenMsg.ok { color:#4ade80; }
+  #tokenMsg.err { color:#fb7185; }
+
+  /* ===== BOTTOM DOCK + PROMPT ===== */
+  #bottomArea {
+    position:fixed; bottom:12px; left:50%; transform:translateX(-50%);
+    z-index:20; display:flex; flex-direction:column; align-items:center; gap:8px;
+    width:min(680px, calc(100vw - 20px)); pointer-events:none;
+  }
+  #promptRow {
+    display:flex; gap:6px; width:100%; pointer-events:auto;
+  }
+  #promptInput {
+    flex:1; background:rgba(20,18,16,0.9); backdrop-filter:blur(10px);
+    border:1px solid rgba(255,255,255,0.11); border-radius:10px;
+    padding:9px 12px; color:#f0ece6; font-size:11.5px; font-family:inherit; outline:none;
+  }
+  #promptInput:focus { border-color:rgba(255,122,61,0.6); }
+  .dock-btn {
+    background:rgba(20,18,16,0.9); color:#d6cfc7; border:1px solid rgba(255,255,255,0.11);
+    padding:0 12px; height:36px; border-radius:10px; font-size:11px; font-family:inherit;
+    cursor:pointer; display:inline-flex; align-items:center; gap:5px; transition:.15s;
+  }
+  .dock-btn:hover { background:rgba(42,38,35,0.95); color:#fff; }
+  .dock-btn.primary { background:#ff7a3d; border-color:#ff7a3d; color:#190b04; font-weight:700; }
+  .dock-btn.primary:hover { background:#ff935f; }
+  .dock-btn:disabled { opacity:.45; cursor:not-allowed; }
+
+  #statusDock {
+    pointer-events:auto;
+    display:flex; align-items:center; gap:10px;
+    background:rgba(13,12,11,0.9); backdrop-filter:blur(14px);
+    border:1px solid rgba(255,255,255,0.1); border-radius:999px;
+    padding:6px 14px 6px 8px; box-shadow:0 10px 30px rgba(0,0,0,0.55);
+    max-width:100%; overflow:hidden;
+  }
+  #avatarStack { display:flex; align-items:center; }
+  .av {
+    width:20px; height:20px; border-radius:50%; margin-left:-6px;
+    display:flex; align-items:center; justify-content:center;
+    font-size:8px; font-weight:800; color:#0b0908;
+    border:1.5px solid #0d0c0b; flex-shrink:0;
+  }
+  .av:first-child { margin-left:0; }
+  #dockMeta {
+    display:flex; align-items:center; gap:8px;
+    font-size:10.5px; color:#c7c0b7; white-space:nowrap; font-variant-numeric:tabular-nums;
+  }
+  #dockMeta b { color:#fff; font-weight:700; }
+  #dockSep { color:#4f4a44; }
+  #layerBarWrap {
+    width:64px; height:4px; background:rgba(255,255,255,0.1); border-radius:99px; overflow:hidden; flex-shrink:0;
+  }
+  #layerBar {
+    height:100%; width:33%; border-radius:99px;
+    background:linear-gradient(90deg,#ff5e62,#ff9966,#a78bfa);
+    transition:width .35s ease;
+  }
+  #buildState {
+    display:flex; align-items:center; gap:5px; font-size:10px; color:#d6cfc7;
+    font-style:italic; flex-shrink:0;
+  }
+  .status-dot {
+    width:6px; height:6px; border-radius:50%; background:#ff7a3d;
+    box-shadow:0 0 8px #ff7a3d; animation:pulse 1.4s infinite;
+  }
+  .status-dot.idle { background:#4ade80; box-shadow:0 0 8px #4ade80; }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.45;transform:scale(.85)} }
+
+  @media (max-width: 520px) {
+    #layerBarWrap { width:42px; }
+    #dockMeta { font-size:9.5px; gap:5px; }
+    .av { width:17px; height:17px; font-size:7px; }
+    #promptRow { gap:5px; }
+    #promptInput { padding:8px 10px; font-size:11px; }
+    .dock-btn { padding:0 10px; font-size:10px; height:34px; }
+  }
 </style>
 </head>
 <body>
 <canvas id="canvas"></canvas>
 
-<div class="panel" id="ui">
-  <h1><span class="dot"></span> AI Design Swarm</h1>
-  <div id="agents"></div>
-</div>
-
-<div class="panel" id="filePanel">
-  <h2>
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-      <circle cx="8.5" cy="8.5" r="1.5"/>
-      <polyline points="21 15 16 10 5 21"/>
-    </svg>
-    Gambar Target
-  </h2>
-  <div id="dropZone">
+<!-- TOP BAR -->
+<div id="topBar">
+  <div class="top-group">
+    <button class="tab-btn" id="logToggleBtn">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="16" y2="12"/><line x1="4" y1="18" x2="12" y2="18"/></svg>
+      Build log
+    </button>
+    <button class="tab-btn" id="uploadBtn">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      Upload PNG
+    </button>
     <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" style="display:none">
-    <div id="dropText">
-      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-        <polyline points="17 8 12 3 7 8"/>
-        <line x1="12" y1="3" x2="12" y2="15"/>
-      </svg>
-      Upload PNG<br><small style="opacity:.7">klik atau drag-drop</small>
-    </div>
-    <div id="fileInfo" style="display:none"></div>
   </div>
+  <div class="top-group">
+    <button class="tab-btn" id="pauseBtn">
+      <svg id="pauseIcon" width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+      <span id="pauseLabel">Jeda</span>
+    </button>
+    <button class="tab-btn" id="tokenBtn">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+      Token
+    </button>
+  </div>
+</div>
 
-  <div class="token-section">
-    <div class="token-label">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>
-      </svg>
-      HF Token (img2img)
-    </div>
+<!-- BUILD LOG DRAWER -->
+<div id="logDrawer">
+  <h3>
+    <span>Build Log</span>
+    <span id="logCount" style="color:#ff9360;">live</span>
+  </h3>
+  <div id="logList"></div>
+</div>
+
+<!-- SETTINGS MODAL -->
+<div id="settingsModal">
+  <div class="modal-card">
+    <h3>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ff7a3d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+      HF Token untuk Image-to-Image
+    </h3>
+    <p>Opsional. Tempel token gratis dari <b>huggingface.co/settings/tokens</b> (permission: Inference Providers) supaya PNG yang kamu upload benar-benar diedit AI. Kalau kosong, AI generate gambar baru dari prompt (Pollinations free).</p>
     <input id="hfToken" type="password" placeholder="hf_..." autocomplete="off" spellcheck="false">
-    <button id="saveTokenBtn">Simpan Token</button>
-    <div id="tokenStatus">Token gratis dari huggingface.co/settings/tokens</div>
+    <div class="modal-actions">
+      <button id="closeModalBtn">Tutup</button>
+      <button id="saveTokenBtn" class="primary">Simpan</button>
+    </div>
+    <div id="tokenMsg">Belum ada token tersimpan.</div>
   </div>
 </div>
 
-<div id="info">
-  <b>Multi-Cursor AI Canvas</b><br>
-  Upload PNG → tulis prompt → AI edit gambar.<br>
-  <span class="kbd">Enter</span> kirim · <span class="kbd">Spasi</span> jeda
-</div>
+<!-- BOTTOM AREA -->
+<div id="bottomArea">
+  <div id="promptRow">
+    <button class="dock-btn" id="clearBtn" title="Reset artboard">Reset</button>
+    <input id="promptInput" placeholder="Prompt AI / edit, mis: 'jadikan cyberpunk neon'..." />
+    <button class="dock-btn primary" id="sendBtn">Kirim</button>
+    <button class="dock-btn" id="downloadBtn" style="display:none" title="Unduh hasil AI">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+    </button>
+  </div>
 
-<div id="prompt">
-  <input id="promptInput" placeholder="Prompt edit, mis: 'jadikan cyberpunk neon'" />
-  <button id="sendBtn" class="primary">Kirim</button>
-</div>
-
-<div id="controls">
-  <button id="addBtn">+ Agen</button>
-  <button id="pauseBtn" class="btn-flex">
-    <svg id="pauseIcon" width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
-      <rect x="6" y="5" width="4" height="14" rx="1"/>
-      <rect x="14" y="5" width="4" height="14" rx="1"/>
-    </svg>
-    <span id="pauseLabel">Jeda</span>
-  </button>
-  <button id="clearBtn">Bersihkan</button>
-  <button id="downloadBtn" class="btn-flex" style="display:none">
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-      <polyline points="7 10 12 15 17 10"/>
-      <line x1="12" y1="15" x2="12" y2="3"/>
-    </svg>
-    Unduh
-  </button>
+  <div id="statusDock">
+    <div id="avatarStack"></div>
+    <div id="dockMeta">
+      <span><b id="agentCount">31</b> agents</span>
+      <span id="dockSep">|</span>
+      <span><b id="layerDone">177</b> / <span id="layerTotal">524</span> layers</span>
+      <div id="layerBarWrap"><div id="layerBar"></div></div>
+      <span id="buildState"><span class="status-dot" id="buildDot"></span><span id="buildLabel">building</span></span>
+    </div>
+  </div>
 </div>
 
 <script>
-// ============ ICON PATHS ============
-const ICON_PAUSE_PATHS = '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>';
-const ICON_PLAY_PATHS  = '<path d="M8 5v14l11-7z"/>';
+// ============ ICONS ============
+const ICON_PAUSE = '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>';
+const ICON_PLAY  = '<path d="M8 5v14l11-7z"/>';
 
-// ============ SETUP ============
+// ============ CANVAS SETUP ============
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 let W, H, DPR;
 function resize() {
-  DPR = window.devicePixelRatio || 1;
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
   W = window.innerWidth; H = window.innerHeight;
   canvas.width = W * DPR; canvas.height = H * DPR;
   canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
@@ -159,388 +250,691 @@ function resize() {
 }
 window.addEventListener('resize', resize); resize();
 
-// ============ CONSTANTS ============
-const NAMES  = ['Atlas','Nova','Orion','Lyra','Vega','Zephyr','Echo','Pixel','Quill','Sage','Mira','Kai','Rin','Zeta','Lumen','Astra','Bolt','Flux','Glyph','Halo','Cinder','Drift','Ember','Fable','Glim','Hush','Ion','Jinx','Kite','Loop','Mono','Nyx','Opal','Pico','Quip','Rune','Sable','Tess','Ulric','Vex'];
-const ROLES  = ['Layout','Typography','Color','Components','Copywriting','Icons','Spacing','Motion','Review','Research'];
-const COLORS = ['#f472b6','#60a5fa','#4ade80','#fbbf24','#a78bfa','#fb7185','#34d399','#38bdf8','#f97316','#c084fc','#2dd4bf','#facc15','#e879f9','#22d3ee'];
-const THINK_LINES = ['menganalisis...','memilih warna...','menyusun layout...','mengecek grid...','menulis copy...','memilih font...','menghitung spacing...','review komponen...','render preview...','menyeimbangkan kontras...'];
-const SWARM_LINES = ['mengedit piksel...','menghapus noise...','menyeimbangkan warna...','menajamkan detail...','menyusun ulang...','restyle...','render layer...','blend...','enhance...','redraw...'];
-const SHAPE_TYPES = ['rect','circle','text','line','pill','path'];
-const BASE_AGENTS = 40;
-const SWARM_AGENTS = 50;
+// ============ AGENT ROLES (31 seperti referensi) ============
+const AGENT_DEFS = [
+  { label:'Brand',    color:'#ff8a4c' },
+  { label:'QA',       color:'#5eead4' },
+  { label:'Data',     color:'#38bdf8' },
+  { label:'Fonts',    color:'#fbbf24' },
+  { label:'Color',    color:'#fb7185' },
+  { label:'SEO',      color:'#facc15' },
+  { label:'A11y',     color:'#34d399' },
+  { label:'Image',    color:'#4ade80' },
+  { label:'Grade',    color:'#e879f9' },
+  { label:'Icons',    color:'#c084fc' },
+  { label:'Layout',   color:'#60a5fa' },
+  { label:'Crossing', color:'#a78bfa' },
+  { label:'Build',    color:'#fde047' },
+  { label:'Footer',   color:'#94a3b8' },
+  { label:'Nav',      color:'#38bdf8' },
+  { label:'Media',    color:'#4ade80' },
+  { label:'Cards',    color:'#2dd4bf' },
+  { label:'Tokens',   color:'#c084fc' },
+  { label:'Forms',    color:'#e879f9' },
+  { label:'Review',   color:'#86efac' },
+  { label:'Copy',     color:'#fb7185' },
+  { label:'Hero',     color:'#f472b6' },
+  { label:'States',   color:'#f87171' },
+  { label:'Perf',     color:'#fbbf24' },
+  { label:'Spacing',  color:'#fdba74' },
+  { label:'Kerning',  color:'#fde047' },
+  { label:'Contrast', color:'#6ee7b7' },
+  { label:'Motion',   color:'#a78bfa' },
+  { label:'Grid',     color:'#7dd3fc' },
+  { label:'Assets',   color:'#fb923c' },
+  { label:'Deploy',   color:'#4ade80' }
+];
 
 // ============ STATE ============
-let agents = [], shapes = [], sparks = [];
-let mouse = { x: W/2, y: H/2, active:false };
-let time = 0, lastT = performance.now(), paused = false;
-
-// Image & AI state
+let agents = [];
+let layerDone = 177;
+const layerTotal = 524;
+let paused = false;
+let time = 0, lastT = performance.now();
+let buildMode = true;
 let uploadedImg = null, uploadedImgUrl = null;
 let resultImg = null, resultImgUrl = null, resultBlob = null;
 let showingResult = false, fadeProgress = 0;
-let processing = false, processingStart = 0;
-let currentSwarmBounds = null;
-let processingMode = ''; // 'img2img' | 'text2img'
+let processing = false, processingStart = 0, processingMode = '';
+let swarmTargets = [];
+let activeChecks = []; // badge ✓ contrast dll
+let scanY = 0;
+let lastLogAt = 0;
+let mouse = { x: W*0.5, y: H*0.5, active:false };
 
-const pick = a => a[Math.floor(Math.random()*a.length)];
-const uid  = () => Math.random().toString(36).slice(2,9);
+const rand = (a,b) => a + Math.random()*(b-a);
+const pick = arr => arr[Math.floor(Math.random()*arr.length)];
 
-function roundRect(x, y, w, h, r) {
-  if (w < 0) { x += w; w = -w; } if (h < 0) { y += h; h = -h; }
+function roundRect(c, x, y, w, h, r) {
+  if (w < 0) { x += w; w = -w; }
+  if (h < 0) { y += h; h = -h; }
   r = Math.min(r, w/2, h/2);
-  ctx.beginPath();
-  ctx.moveTo(x+r, y);
-  ctx.arcTo(x+w, y, x+w, y+h, r);
-  ctx.arcTo(x+w, y+h, x, y+h, r);
-  ctx.arcTo(x, y+h, x, y, r);
-  ctx.arcTo(x, y, x+w, y, r);
-  ctx.closePath();
+  c.beginPath();
+  c.moveTo(x+r, y);
+  c.arcTo(x+w, y, x+w, y+h, r);
+  c.arcTo(x+w, y+h, x, y+h, r);
+  c.arcTo(x, y+h, x, y, r);
+  c.arcTo(x, y, x+w, y, r);
+  c.closePath();
 }
 
-function drawBoltIcon(x, y, size, color) {
+// ============ LOG ============
+const logList = document.getElementById('logList');
+function addLog(tag, text, ok=false) {
+  const d = new Date();
+  const ts = `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:${String(d.getSeconds()).padStart(2,'0')}`;
+  const div = document.createElement('div');
+  div.className = 'log-line';
+  div.innerHTML = `<span class="log-time">${ts}</span><span class="log-tag">[${tag}]</span><span class="${ok?'log-ok':''}">${text}</span>`;
+  logList.appendChild(div);
+  if (logList.children.length > 60) logList.removeChild(logList.firstChild);
+  logList.scrollTop = logList.scrollHeight;
+}
+
+// ============ ARTBOARD / UI PREVIEW LAYOUT ============
+function getArtboardRect() {
+  const isMobile = W < 640;
+  const padX = isMobile ? 16 : Math.max(60, W*0.08);
+  const topY = isMobile ? 62 : 48;
+  const bottomY = H - (isMobile ? 128 : 120);
+  const maxW = W - padX*2;
+  const maxH = bottomY - topY;
+
+  if (uploadedImg) {
+    const ratio = Math.min(maxW / uploadedImg.width, maxH / uploadedImg.height, 1);
+    const w = uploadedImg.width * ratio;
+    const h = uploadedImg.height * ratio;
+    return { x: (W - w)/2, y: topY + (maxH - h)/2, w, h };
+  }
+
+  // Procedural UI artboard (seperti "Packs you can feel.")
+  const w = Math.min(maxW, 780);
+  const h = Math.min(maxH, 470);
+  return { x: (W - w)/2, y: topY + (maxH - h)/2 + (isMobile ? 12 : 8), w, h };
+}
+
+function getUISections(board) {
+  const { x, y, w, h } = board;
+  // Bounding boxes elemen UI
+  return [
+    { id:'nav',    label:'Nav',     dim:'1920 × 78',  x:x+12,  y:y+10,  w:w-24, h:36 },
+    { id:'eyebrow',label:'Copy',    dim:'257 × 58',   x:x+18,  y:y+66,  w:Math.min(210,w*0.36), h:28 },
+    { id:'hero',   label:'Hero',    dim:'443 × 212',  x:x+18,  y:y+102, w:Math.min(320,w*0.56), h:Math.min(150,h*0.34) },
+    { id:'cta',    label:'Forms',   dim:'186 × 44',   x:x+18,  y:y+102+Math.min(150,h*0.34)+18, w:132, h:34 },
+    { id:'visual', label:'Media',   dim:'689 × 943',  x:x+w*0.52, y:y+54, w:w*0.44, h:h*0.66 },
+    { id:'cards',  label:'Cards',   dim:'336 × 94',   x:x+18,  y:y+h-118, w:Math.min(220,w*0.34), h:74 },
+    { id:'footer', label:'Footer',  dim:'1920 × 64',  x:x+14,  y:y+h-34,  w:w-28, h:24 }
+  ];
+}
+
+// ============ DRAW RADAR BACKGROUND ============
+function drawBackground() {
+  // base dark warm black
+  ctx.fillStyle = '#090807';
+  ctx.fillRect(0, 0, W, H);
+
+  // warm glow right-center (seperti referensi)
+  const gx = W * 0.68, gy = H * 0.42;
+  const grad = ctx.createRadialGradient(gx, gy, 0, gx, gy, Math.max(W,H)*0.55);
+  grad.addColorStop(0, 'rgba(190, 95, 38, 0.22)');
+  grad.addColorStop(0.45, 'rgba(120, 55, 25, 0.08)');
+  grad.addColorStop(1, 'rgba(9,8,7,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // concentric orbital rings
   ctx.save();
-  ctx.translate(x, y);
-  ctx.fillStyle = color;
-  const s = size;
+  ctx.translate(gx, gy);
+  const maxR = Math.max(W, H) * 0.72;
+  for (let i = 1; i <= 7; i++) {
+    const r = (maxR / 7) * i;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI*2);
+    ctx.strokeStyle = `rgba(255, 175, 120, ${0.075 - i*0.006})`;
+    ctx.lineWidth = i === 3 ? 1.4 : 0.8;
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // subtle grid
+  ctx.strokeStyle = 'rgba(255,255,255,0.018)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 48) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let y = 0; y < H; y += 48) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+
+  // purple guide crosshair line (seperti referensi)
+  const board = getArtboardRect();
+  const gxLine = board.x + board.w * 0.485;
+  const gyLine = board.y + board.h * 0.88;
+  ctx.strokeStyle = 'rgba(167, 139, 250, 0.38)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(gxLine, 36); ctx.lineTo(gxLine, H - 60); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(board.x - 20, gyLine); ctx.lineTo(board.x + board.w + 20, gyLine); ctx.stroke();
+  // small white anchor square
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(gxLine - 2, gyLine - 2, 4, 4);
+}
+
+// ============ DRAW PROCEDURAL UI OR IMAGE INSIDE ARTBOARD ============
+function drawArtboardContents(board) {
+  const { x, y, w, h } = board;
+
+  if (uploadedImg) {
+    // frame
+    ctx.save();
+    roundRect(ctx, x, y, w, h, 10);
+    ctx.fillStyle = '#0d0c0b';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,122,61,0.35)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // clip for image
+    ctx.save();
+    roundRect(ctx, x, y, w, h, 10);
+    ctx.clip();
+
+    if (showingResult && resultImg) {
+      fadeProgress = Math.min(1, fadeProgress + 0.035);
+      ctx.globalAlpha = 1;
+      ctx.drawImage(uploadedImg, x, y, w, h);
+      ctx.globalAlpha = fadeProgress;
+      ctx.drawImage(resultImg, x, y, w, h);
+      ctx.globalAlpha = 1;
+    } else {
+      ctx.drawImage(uploadedImg, x, y, w, h);
+    }
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+
+  // ==== Procedural UI Website ("Packs you can feel.") ====
+  ctx.save();
+  roundRect(ctx, x, y, w, h, 12);
+  ctx.fillStyle = '#0c0a09';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.clip();
+
+  // warm inner glow right side
+  const vg = ctx.createRadialGradient(x + w*0.78, y + h*0.45, 10, x + w*0.78, y + h*0.45, w*0.42);
+  vg.addColorStop(0, 'rgba(255, 125, 55, 0.24)');
+  vg.addColorStop(0.6, 'rgba(255, 90, 30, 0.06)');
+  vg.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(x, y, w, h);
+
+  const scale = Math.min(1, w / 720);
+
+  // Top micro nav
+  ctx.fillStyle = '#ff7a3d';
+  ctx.font = `800 ${Math.max(10, 13*scale)}px Inter, system-ui`;
+  ctx.fillText('V', x + 20, y + 30);
+  ctx.fillStyle = 'rgba(240,236,230,0.92)';
+  ctx.font = `700 ${Math.max(8, 10*scale)}px Inter, system-ui`;
+  ctx.fillText('VISION PICTURES', x + 34, y + 29);
+
+  // sub tabs: BUTTON PACK / LIQUID GLASS / GRADING
+  if (w > 420) {
+    ctx.fillStyle = 'rgba(255,255,255,0.42)';
+    ctx.font = `600 ${Math.max(7, 8.5*scale)}px Inter, system-ui`;
+    ctx.fillText('BUTTON PACK      LIQUID GLASS      GRADING', x + 18, y + 56);
+    // orange underline
+    ctx.fillStyle = '#ff7a3d';
+    ctx.fillRect(x + 18, y + 61, 52*scale, 1.5);
+  }
+
+  // Eyebrow box
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 1;
+  roundRect(ctx, x + 18, y + 68, Math.min(205, w*0.46), 20, 4);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,220,200,0.75)';
+  ctx.font = `600 ${Math.max(7, 8*scale)}px Inter, system-ui`;
+  ctx.fillText('•  PACKS & PRESETS FOR CREATORS', x + 26, y + 81);
+
+  // Hero Headline: "Packs you can feel."
+  const heroSize = Math.max(24, Math.min(52, w * 0.085));
+  ctx.fillStyle = '#f6f1eb';
+  ctx.font = `900 ${heroSize}px Inter, system-ui`;
+  ctx.fillText('Packs', x + 16, y + 68 + heroSize * 1.18);
+  ctx.fillText('you can', x + 16, y + 68 + heroSize * 2.08);
+  ctx.fillText('feel.', x + 16, y + 68 + heroSize * 2.98);
+
+  // small green check near feel
+  ctx.fillStyle = '#4ade80';
+  ctx.font = `700 ${Math.max(8, 9.5*scale)}px Inter, system-ui`;
+  ctx.fillText('Sell', x + 16 + heroSize * 2.0, y + 68 + heroSize * 2.75);
+
+  // Dimension tags
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = `700 ${Math.max(7, 8*scale)}px Inter, system-ui`;
+  ctx.fillText('387', x + 18, y + 68 + heroSize * 3.28);
+  ctx.fillStyle = '#fb7185';
+  roundRect(ctx, x + 16 + heroSize*1.35, y + 68 + heroSize*3.12, 46, 15, 4);
+  ctx.fill();
+  ctx.fillStyle = '#1a080b';
+  ctx.fillText('443 × Copy', x + 20 + heroSize*1.35, y + 68 + heroSize*3.23);
+
+  // Yellow SEO pill
+  ctx.fillStyle = '#facc15';
+  roundRect(ctx, x + 14, y + h - 92, 38, 16, 4);
+  ctx.fill();
+  ctx.fillStyle = '#1a1503';
+  ctx.fillText('SEO', x + 21, y + h - 81);
+
+  // Right Visual: bronze/orange angled card stack
+  const vx = x + w * 0.54, vy = y + h * 0.14, vw = w * 0.42, vh = h * 0.66;
+  ctx.save();
+  roundRect(ctx, vx, vy, vw, vh, 8);
+  ctx.fillStyle = 'rgba(20,14,11,0.75)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,170,110,0.28)';
+  ctx.stroke();
+  ctx.clip();
+
+  // fiery diagonal beam
+  const beam = ctx.createLinearGradient(vx, vy+vh, vx+vw, vy);
+  beam.addColorStop(0, 'rgba(255,100,40,0)');
+  beam.addColorStop(0.45, 'rgba(255,120,50,0.75)');
+  beam.addColorStop(0.55, 'rgba(255,210,160,0.9)');
+  beam.addColorStop(0.7, 'rgba(190,70,25,0.55)');
+  beam.addColorStop(1, 'rgba(255,100,40,0)');
+  ctx.fillStyle = beam;
   ctx.beginPath();
-  ctx.moveTo(s*0.55, 0);
-  ctx.lineTo(0, s*0.6);
-  ctx.lineTo(s*0.45, s*0.6);
-  ctx.lineTo(s*0.3, s);
-  ctx.lineTo(s*0.75, s*0.45);
-  ctx.lineTo(s*0.35, s*0.45);
+  ctx.moveTo(vx, vy + vh*0.9);
+  ctx.lineTo(vx + vw*0.82, vy + vh*0.08);
+  ctx.lineTo(vx + vw, vy + vh*0.28);
+  ctx.lineTo(vx + vw*0.35, vy + vh*1.0);
   ctx.closePath();
   ctx.fill();
+
+  // Glass UI mini cards inside
+  const cardData = ['Button Pack Library', 'Liquid Metal', 'Gradient Pack'];
+  cardData.forEach((ct, idx) => {
+    const cx = vx + vw*0.08 + idx*10;
+    const cy = vy + 18 + idx * (vh*0.28);
+    const cw = vw*0.72, ch = vh*0.2;
+    roundRect(ctx, cx, cy, cw, ch, 6);
+    ctx.fillStyle = 'rgba(15,13,12,0.65)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,235,220,0.78)';
+    ctx.font = `600 ${Math.max(7, 8.5*scale)}px Inter, system-ui`;
+    ctx.fillText(ct, cx + 8, cy + 13);
+    ctx.fillStyle = 'rgba(255,160,100,0.55)';
+    ctx.fillRect(cx + 8, cy + 20, cw*0.6, 3);
+  });
+
+  // glints
+  ctx.fillStyle = 'rgba(255,220,190,0.85)';
+  ctx.beginPath();
+  ctx.arc(vx + vw*0.56, vy + vh*0.3, 3, 0, Math.PI*2);
+  ctx.fill();
   ctx.restore();
+
+  // small footer card bottom-right
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  roundRect(ctx, x + w*0.58, y + h - 62, w*0.34, 34, 6);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  ctx.font = `600 ${Math.max(7, 8*scale)}px Inter, system-ui`;
+  ctx.fillText('Components / Live preview', x + w*0.58 + 10, y + h - 42);
+
+  ctx.restore(); // end clip
+
+  // Artboard border
+  roundRect(ctx, x, y, w, h, 12);
+  ctx.strokeStyle = showingResult ? 'rgba(255,122,61,0.65)' : 'rgba(255,255,255,0.13)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
 }
 
-// ============ AGENT ============
-class Agent {
-  constructor(name, role, color) {
-    this.id = uid(); this.name = name; this.role = role; this.color = color;
-    this.x = Math.random()*W; this.y = Math.random()*H;
-    this.tx = this.x; this.ty = this.y;
-    this.speed = 1.5 + Math.random()*1.3;
-    this.state = 'thinking';
-    this.stateTimer = Math.random()*1500;
-    this.trail = [];
-    this.bubbleText = '';
-    this.bubbleTimer = 0;
-    this.drawType = null; this.drawProgress = 0; this.drawDuration = 0;
-    this.drawStart = null; this.drawEnd = null;
-    this.targetBounds = null;
+// ============ DRAW BOUNDING BOXES + CHECKS ============
+function drawBoundingBoxes(board) {
+  if (uploadedImg && !processing && !showingResult && agents.length === 31) {
+    // Saat PNG diupload, tetap tampilkan subtle frame + region inspect
   }
-  startThinking(ms, text) {
-    this.state = 'thinking';
-    this.stateTimer = ms;
-    this.bubbleText = text || pick(THINK_LINES);
-    this.bubbleTimer = ms;
+  const sections = getUISections(board);
+  if (uploadedImg) {
+    // Untuk gambar upload, bikin 3-4 zona inspeksi
+    const { x, y, w, h } = board;
+    const zones = [
+      { label:'Image', dim:`${uploadedImg.width} × ${uploadedImg.height}`, x, y, w, h },
+      { label:'Color', dim:'grade', x:x+w*0.1, y:y+h*0.1, w:w*0.36, h:h*0.34 },
+      { label:'QA',    dim:'focus', x:x+w*0.52, y:y+h*0.2, w:w*0.38, h:h*0.42 }
+    ];
+    zones.forEach((z, i) => {
+      const active = agents.some(a => a.role === z.label);
+      ctx.save();
+      ctx.strokeStyle = active ? 'rgba(255,140,80,0.55)' : 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = active ? 1.3 : 0.9;
+      ctx.strokeRect(z.x, z.y, z.w, z.h);
+      // corner handles
+      ctx.fillStyle = '#fff';
+      [[z.x,z.y],[z.x+z.w,z.y],[z.x,z.y+z.h],[z.x+z.w,z.y+z.h]].forEach(([hx,hy])=>{
+        ctx.fillRect(hx-1.5, hy-1.5, 3, 3);
+      });
+      // dim pill
+      ctx.fillStyle = 'rgba(167,139,250,0.9)';
+      const txt = z.dim;
+      ctx.font = '600 8.5px Inter, system-ui';
+      const tw = ctx.measureText(txt).width;
+      roundRect(ctx, z.x + z.w - tw - 12, z.y + z.h + 4, tw + 8, 14, 3);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.fillText(txt, z.x + z.w - tw - 8, z.y + z.h + 14);
+      ctx.restore();
+    });
+    return;
   }
-  pickTarget() {
-    if (mouse.active && Math.random() < 0.35) {
-      this.tx = mouse.x + (Math.random()-0.5)*220;
-      this.ty = mouse.y + (Math.random()-0.5)*220;
-    } else {
-      this.tx = W*0.12 + Math.random()*W*0.76;
-      this.ty = H*0.15 + Math.random()*H*0.72;
+
+  // Procedural UI bounding boxes
+  sections.forEach((s, idx) => {
+    const isHighlighted = processing || (idx % 2 === 0);
+    ctx.save();
+    ctx.strokeStyle = processing
+      ? 'rgba(255,130,70,0.55)'
+      : (idx === 0 || idx === 1 || idx === 3 ? 'rgba(255,150,100,0.45)' : 'rgba(255,255,255,0.14)');
+    ctx.lineWidth = idx === 2 ? 1.2 : 0.8;
+    ctx.strokeRect(s.x, s.y, s.w, s.h);
+
+    // corner squares on some
+    if (idx === 0 || idx === 2 || idx === 4) {
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      [[s.x,s.y],[s.x+s.w,s.y],[s.x,s.y+s.h],[s.x+s.w,s.y+s.h]].forEach(([hx,hy])=>{
+        ctx.fillRect(hx-1.5, hy-1.5, 3, 3);
+      });
+    }
+
+    // dimension pill for key boxes
+    if (idx === 0 || idx === 2 || idx === 4) {
+      ctx.font = '600 8.5px Inter, system-ui';
+      const tw = ctx.measureText(s.dim).width;
+      const px = s.x + s.w - tw - 10;
+      const py = idx === 0 ? s.y + s.h + 2 : s.y + s.h + 3;
+      ctx.fillStyle = idx === 0 ? 'rgba(244,114,182,0.88)' : (idx === 2 ? 'rgba(255,105,75,0.88)' : 'rgba(167,139,250,0.9)');
+      roundRect(ctx, px, py, tw + 8, 14, 3);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.fillText(s.dim, px + 4, py + 10.5);
+    }
+    ctx.restore();
+  });
+}
+
+// ============ DRAW CHECKS (✓ contrast, ✓ spacing, dll) ============
+function drawChecks(dt) {
+  if (!paused) {
+    for (let i = activeChecks.length - 1; i >= 0; i--) {
+      activeChecks[i].life -= dt / 2600;
+      if (activeChecks[i].life <= 0) activeChecks.splice(i, 1);
     }
   }
-  startDrawing() {
-    this.state = 'drawing';
-    this.drawType = pick(SHAPE_TYPES);
-    this.drawProgress = 0;
-    this.drawDuration = 1200 + Math.random()*2200;
-    const w = 60 + Math.random()*180, h = 40 + Math.random()*120;
-    this.drawStart = { x: this.tx - w/2, y: this.ty - h/2 };
-    this.drawEnd   = { x: this.tx + w/2, y: this.ty + h/2 };
+  activeChecks.forEach(ch => {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, ch.life * 2.2);
+    ctx.font = '700 9.5px Inter, system-ui';
+    const txt = '✓ ' + ch.text;
+    const tw = ctx.measureText(txt).width;
+    roundRect(ctx, ch.x, ch.y, tw + 12, 18, 4);
+    ctx.fillStyle = ch.color;
+    ctx.fill();
+    ctx.fillStyle = '#0c1208';
+    ctx.fillText(txt, ch.x + 6, ch.y + 12.5);
+    ctx.restore();
+  });
+}
+
+// ============ AGENTS (CURSOR + PILL LABEL) ============
+class Agent {
+  constructor(def, idx) {
+    this.role = def.label;
+    this.color = def.color;
+    this.idx = idx;
+    this.x = rand(W*0.15, W*0.85);
+    this.y = rand(H*0.2, H*0.75);
+    this.tx = this.x; this.ty = this.y;
+    this.speed = rand(1.1, 2.0);
+    this.sectionIdx = idx % 7;
+    this.thinkTimer = rand(0, 2500);
+    this.working = rand(0,1) > 0.35;
+    this.idleAngle = rand(0, Math.PI*2);
+    this.orbitR = rand(60, Math.min(W,H)*0.38);
+    this.pulse = 0;
   }
-  startSwarming(bounds) {
-    this.state = 'swarming';
-    this.targetBounds = bounds;
-    this.trail = [];
-    this.tx = bounds.x + Math.random() * bounds.w;
-    this.ty = bounds.y + Math.random() * bounds.h;
-    this.bubbleText = pick(SWARM_LINES);
-    this.bubbleTimer = 2500;
-  }
-  stopSwarming() {
-    if (this.state === 'swarming') {
-      this.startThinking(500 + Math.random()*900);
-      this.targetBounds = null;
+  pickNewTarget() {
+    if (processing || uploadedImg) {
+      // swarm ke dalam artboard
+      const board = getArtboardRect();
+      if (Math.random() < 0.75) {
+        this.tx = board.x + rand(0.05, 0.95) * board.w;
+        this.ty = board.y + rand(0.08, 0.92) * board.h;
+      } else {
+        this.tx = rand(W*0.1, W*0.9);
+        this.ty = rand(H*0.15, H*0.78);
+      }
+    } else {
+      // sebar di sekitar artboard / orbit
+      const board = getArtboardRect();
+      if (Math.random() < 0.72) {
+        const secs = getUISections(board);
+        const s = secs[Math.floor(Math.random()*secs.length)];
+        this.tx = s.x + rand(0.1, 0.9) * s.w;
+        this.ty = s.y + rand(0.1, 0.9) * s.h;
+      } else {
+        const cx = board.x + board.w * 0.68, cy = board.y + board.h * 0.42;
+        const ang = rand(0, Math.PI*2);
+        const r = rand(80, Math.max(board.w, board.h) * 0.62);
+        this.tx = cx + Math.cos(ang) * r;
+        this.ty = cy + Math.sin(ang) * r;
+      }
     }
   }
   update(dt) {
-    this.stateTimer -= dt;
-    if (this.bubbleTimer > 0) this.bubbleTimer -= dt;
+    this.thinkTimer -= dt;
+    if (this.pulse > 0) this.pulse -= dt/600;
 
-    if (this.state === 'thinking' && this.stateTimer <= 0) {
-      this.pickTarget();
-      this.state = 'moving';
-      this.stateTimer = 3000 + Math.random()*2000;
-    }
-    else if (this.state === 'moving') {
-      const dx = this.tx - this.x, dy = this.ty - this.y;
-      const d = Math.hypot(dx, dy);
-      if (d < 12 || this.stateTimer <= 0) {
-        this.x = this.tx; this.y = this.ty;
-        if (Math.random() < 0.65) this.startDrawing();
-        else this.startThinking(500 + Math.random()*1000);
+    const dx = this.tx - this.x, dy = this.ty - this.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist < 8 || this.thinkTimer <= 0) {
+      if (Math.random() < 0.25 && !processing) {
+        this.thinkTimer = rand(900, 2600);
+        this.working = !this.working;
+        if (this.working) this.pickNewTarget();
       } else {
-        const step = this.speed * (dt/16);
-        this.x += (dx/d)*step; this.y += (dy/d)*step;
+        this.pickNewTarget();
+        this.thinkTimer = rand(1400, 3600);
       }
-    }
-    else if (this.state === 'drawing') {
-      this.drawProgress += dt / this.drawDuration;
-      if (this.drawProgress >= 1) {
-        shapes.push({
-          type: this.drawType,
-          x1: this.drawStart.x, y1: this.drawStart.y,
-          x2: this.drawEnd.x,   y2: this.drawEnd.y,
-          color: this.color, alpha: 0.9, born: time, agent: this.name
-        });
-        this.spawnSparks(this.drawEnd.x, this.drawEnd.y);
-        this.startThinking(400 + Math.random()*900);
-      }
-    }
-    else if (this.state === 'swarming') {
-      const b = this.targetBounds;
-      const dx = this.tx - this.x, dy = this.ty - this.y;
-      const d = Math.hypot(dx, dy);
-      if (d < 14) {
-        this.tx = b.x + Math.random() * b.w;
-        this.ty = b.y + Math.random() * b.h;
-        if (Math.random() < 0.35) {
-          this.spawnSparks(this.x, this.y);
-          this.bubbleText = pick(SWARM_LINES);
-          this.bubbleTimer = 1800;
-        }
-      } else {
-        const step = this.speed * 2.2 * (dt/16);
-        this.x += (dx/d)*step; this.y += (dy/d)*step;
-      }
+    } else {
+      const speed = processing ? this.speed * 2.4 : this.speed;
+      const step = Math.min(dist, speed * (dt/16));
+      // slight curve/organic motion
+      const nx = dx / dist, ny = dy / dist;
+      const sway = Math.sin(time*0.002 + this.idx) * 0.18;
+      this.x += (nx - ny*sway) * step;
+      this.y += (ny + nx*sway) * step;
     }
 
-    if (this.state !== 'swarming') {
-      this.trail.push({ x: this.x, y: this.y, t: time });
-      if (this.trail.length > 15) this.trail.shift();
+    // Layer counter progress saat building
+    if (!paused && buildMode) {
+      if (Math.random() < 0.004 && layerDone < layerTotal) {
+        layerDone++;
+        updateDockUI();
+      }
     }
-  }
-  spawnSparks(x, y) {
-    for (let i = 0; i < 6; i++) sparks.push({
-      x, y,
-      vx: (Math.random()-0.5)*4,
-      vy: (Math.random()-0.5)*4 - 1,
-      life: 1, color: this.color
-    });
   }
   draw() {
-    if (this.state !== 'swarming') {
-      for (const t of this.trail) {
-        const age = (time - t.t) / 1000;
-        const alpha = Math.max(0, 0.35 - age*0.8);
-        if (alpha <= 0) continue;
-        ctx.beginPath();
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = this.color;
-        ctx.arc(t.x, t.y, 2 + (1-alpha)*2, 0, Math.PI*2);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-    }
-
-    if (this.state === 'drawing' && this.drawStart) {
-      const p = this.drawProgress;
-      const x1 = this.drawStart.x, y1 = this.drawStart.y;
-      const x2 = this.drawEnd.x,   y2 = this.drawEnd.y;
-      ctx.globalAlpha = 0.6;
-      ctx.strokeStyle = this.color;
-      ctx.lineWidth = 2;
-      const w = (x2-x1)*p, h = (y2-y1)*p;
-      if (this.drawType === 'rect') { ctx.strokeRect(x1, y1, w, h); }
-      else if (this.drawType === 'pill') { roundRect(x1, y1, w, h, Math.min(Math.abs(w),Math.abs(h))/2); ctx.stroke(); }
-      else if (this.drawType === 'text') { ctx.fillStyle = this.color; ctx.font = '600 16px Inter'; ctx.fillText('Aa', x1, y1 + Math.abs(h)); }
-      else if (this.drawType === 'circle') {
-        const r = Math.min(Math.abs(w), Math.abs(h))/2;
-        ctx.beginPath(); ctx.arc((x1+x2)/2, (y1+y2)/2, r, 0, Math.PI*2); ctx.stroke();
-      }
-      else if (this.drawType === 'line') { ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x1+(x2-x1)*p, y1+(y2-y1)*p); ctx.stroke(); }
-      else if (this.drawType === 'path') {
-        ctx.beginPath(); ctx.moveTo(x1, y1);
-        ctx.quadraticCurveTo((x1+x2)/2 + 20, (y1+y2)/2 - 20, x1+(x2-x1)*p, y1+(y2-y1)*p);
-        ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
-      this.x = x1 + (x2-x1)*p;
-      this.y = y1 + (y2-y1)*p;
-    }
-
+    // Cursor arrow (crisp, putih dengan border gelap atau warna role)
     ctx.save();
     ctx.translate(this.x, this.y);
-    ctx.shadowColor = this.color;
-    ctx.shadowBlur = (this.state === 'drawing' || this.state === 'swarming') ? 16 : 10;
+
+    // subtle glow when processing/working
+    if (processing || this.pulse > 0) {
+      ctx.shadowColor = this.color;
+      ctx.shadowBlur = processing ? 10 : 6;
+    }
+
+    // arrow pointer
     ctx.beginPath();
-    ctx.moveTo(0, 0); ctx.lineTo(0, 17); ctx.lineTo(5, 12.5);
-    ctx.lineTo(8.5, 19); ctx.lineTo(12, 17.4); ctx.lineTo(8.5, 11);
-    ctx.lineTo(14, 10.5); ctx.closePath();
-    ctx.fillStyle = this.color; ctx.fill();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 13.5);
+    ctx.lineTo(3.8, 10);
+    ctx.lineTo(6.6, 15.2);
+    ctx.lineTo(9.2, 13.9);
+    ctx.lineTo(6.4, 8.8);
+    ctx.lineTo(11, 8.2);
+    ctx.closePath();
+    ctx.fillStyle = this.color;
+    ctx.fill();
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+
+    // Role pill label di kanan-bawah kursor
+    ctx.font = '700 9px Inter, system-ui';
+    const tw = ctx.measureText(this.role).width;
+    const padX = 6, pillH = 15;
+    const px = 10, py = 11;
+    roundRect(ctx, px, py, tw + padX*2, pillH, 4);
+    ctx.fillStyle = this.color;
+    ctx.fill();
+    ctx.fillStyle = 'rgba(10,8,7,0.92)';
+    ctx.fillText(this.role, px + padX, py + 10.7);
+
+    ctx.restore();
+  }
+}
+
+// ============ DOCK UI UPDATE ============
+const avatarStack = document.getElementById('avatarStack');
+const agentCountEl = document.getElementById('agentCount');
+const layerDoneEl = document.getElementById('layerDone');
+const layerTotalEl = document.getElementById('layerTotal');
+const layerBarEl = document.getElementById('layerBar');
+const buildDot = document.getElementById('buildDot');
+const buildLabel = document.getElementById('buildLabel');
+
+function initAvatars() {
+  avatarStack.innerHTML = '';
+  const initials = ['L','G','S','C','T'];
+  const cols = ['#60a5fa','#4ade80','#f472b6','#fb7185','#fb923c'];
+  initials.forEach((ch, i) => {
+    const d = document.createElement('div');
+    d.className = 'av';
+    d.style.background = cols[i];
+    d.textContent = ch;
+    avatarStack.appendChild(d);
+  });
+}
+function updateDockUI() {
+  agentCountEl.textContent = agents.length;
+  layerDoneEl.textContent = layerDone;
+  layerTotalEl.textContent = layerTotal;
+  const pct = Math.max(4, Math.min(100, (layerDone / layerTotal) * 100));
+  layerBarEl.style.width = pct + '%';
+  if (processing) {
+    buildLabel.textContent = processingMode === 'img2img' ? 'img2img' : 'generating';
+    buildDot.classList.remove('idle');
+  } else if (paused) {
+    buildLabel.textContent = 'paused';
+    buildDot.classList.add('idle');
+  } else {
+    buildLabel.textContent = 'building';
+    buildDot.classList.remove('idle');
+  }
+}
+
+// ============ RENDER LOOP ============
+function render(now) {
+  const dt = Math.min(50, now - lastT);
+  lastT = now;
+  if (!paused) time += dt;
+
+  drawBackground();
+
+  const board = getArtboardRect();
+  drawArtboardContents(board);
+  drawBoundingBoxes(board);
+
+  // Scanline saat AI processing
+  if (processing) {
+    scanY += dt * 0.22;
+    if (scanY > board.y + board.h) scanY = board.y;
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,122,61,1)';
+    ctx.shadowBlur = 18;
+    ctx.strokeStyle = 'rgba(255,150,90,0.9)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(board.x, scanY); ctx.lineTo(board.x + board.w, scanY); ctx.stroke();
     ctx.restore();
 
-    ctx.font = '600 10px Inter, system-ui';
-    const tw = ctx.measureText(this.name).width;
-    const lx = this.x + 12, ly = this.y + 19;
-    ctx.fillStyle = 'rgba(0,0,0,0.7)';
-    roundRect(lx - 4, ly - 11, tw + 10, 16, 5); ctx.fill();
-    ctx.fillStyle = this.color;
-    ctx.fillText(this.name, lx, ly + 1);
+    // elapsed label above board
+    const elapsed = ((time - processingStart)/1000).toFixed(1);
+    const label = `${processingMode === 'img2img' ? 'IMG2IMG' : 'AI GENERATE'} · ${elapsed}s`;
+    ctx.font = '700 10px Inter, system-ui';
+    const tw = ctx.measureText(label).width;
+    roundRect(ctx, board.x + board.w/2 - tw/2 - 10, board.y - 26, tw + 20, 20, 6);
+    ctx.fillStyle = 'rgba(255,122,61,0.92)';
+    ctx.fill();
+    ctx.fillStyle = '#1a0b04';
+    ctx.fillText(label, board.x + board.w/2 - tw/2, board.y - 12.5);
+  }
 
-    if ((this.state === 'thinking' || this.state === 'swarming') && this.bubbleTimer > 0) {
-      const b = this.bubbleText;
-      ctx.font = '500 10px Inter, system-ui';
-      const bw = ctx.measureText(b).width + 14;
-      const bx = this.x + 12, by = this.y - 8;
-      ctx.fillStyle = 'rgba(20,20,30,0.92)';
-      roundRect(bx, by - 19, bw, 20, 7); ctx.fill();
-      ctx.strokeStyle = this.color; ctx.lineWidth = 1; ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(bx + 6, by - 19); ctx.lineTo(bx, by - 24); ctx.lineTo(bx + 11, by - 19);
-      ctx.closePath(); ctx.fillStyle = 'rgba(20,20,30,0.92)'; ctx.fill();
-      ctx.fillStyle = '#e0e0e8';
-      ctx.fillText(b, bx + 7, by - 5);
-      const dots = Math.floor((time/180) % 4);
-      ctx.fillStyle = this.color;
-      for (let i = 0; i < dots; i++) {
-        ctx.beginPath();
-        ctx.arc(bx + 7 + i*5, by + 5, 1.5, 0, Math.PI*2);
-        ctx.fill();
+  // Update & draw agents
+  if (!paused) {
+    agents.forEach(a => a.update(dt));
+    // random verification checks during build/processing
+    if (time - lastLogAt > 1700) {
+      lastLogAt = time;
+      if (Math.random() < (processing ? 0.85 : 0.45)) {
+        const a = pick(agents);
+        const texts = ['contrast','spacing','kerning','perf','a11y','grid','states','tokens'];
+        const t = pick(texts);
+        activeChecks.push({
+          x: Math.min(Math.max(a.x + 12, board.x + 6), board.x + board.w - 95),
+          y: Math.max(board.y + 8, a.y - 22),
+          text: t,
+          color: pick(['#86efac','#fde047','#7dd3fc','#f9a8d4']),
+          life: 1
+        });
+        addLog(a.role, `✓ ${t} checked`, true);
       }
     }
   }
-}
+  agents.forEach(a => a.draw());
+  drawChecks(dt);
 
-// ============ AGENT MGMT ============
-function createAgent(i) {
-  const baseName = NAMES[i % NAMES.length];
-  const name = i < NAMES.length ? baseName : baseName + ' ' + (Math.floor(i/NAMES.length)+1);
-  const role  = ROLES[i % ROLES.length];
-  const color = COLORS[i % COLORS.length];
-  const a = new Agent(name, role, color);
-  a.startThinking(800 + Math.random()*1500);
-  return a;
-}
-function renderAgentList() {
-  const el = document.getElementById('agents');
-  el.innerHTML = '';
-  agents.forEach(a => {
-    const d = document.createElement('div');
-    d.className = 'agent';
-    d.innerHTML = `<span class="swatch" style="background:${a.color};box-shadow:0 0 6px ${a.color}"></span>
-      <span class="name">${a.name} <span class="role">· ${a.role}</span></span>
-      <span class="status">${a.state}</span>`;
-    el.appendChild(d);
-  });
-}
-setInterval(() => {
-  document.querySelectorAll('.agent').forEach((el, i) => {
-    const a = agents[i]; if (!a) return;
-    const s = el.querySelector('.status');
-    s.textContent = a.state;
-    s.className = 'status' + ((a.state === 'drawing' || a.state === 'thinking' || a.state === 'swarming') ? ' active' : '');
-  });
-}, 180);
-
-// ============ IMAGE HANDLING ============
-const fileInput = document.getElementById('fileInput');
-const dropZone  = document.getElementById('dropZone');
-const dropText  = document.getElementById('dropText');
-const fileInfo  = document.getElementById('fileInfo');
-
-dropZone.addEventListener('click', () => fileInput.click());
-dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
-dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
-dropZone.addEventListener('drop', e => {
-  e.preventDefault(); dropZone.classList.remove('dragover');
-  const f = e.dataTransfer.files[0]; if (f) handleFile(f);
-});
-fileInput.addEventListener('change', e => {
-  if (e.target.files[0]) handleFile(e.target.files[0]);
-});
-
-function handleFile(file) {
-  if (!file.type.startsWith('image/')) {
-    alert('File harus gambar (PNG/JPG/WEBP)'); return;
+  // subtle hero title saat idle (seperti referensi "31 AI agents. One website. Live.")
+  if (!uploadedImg && !processing && H > 500) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    const ty = board.y - 34;
+    if (ty > 66) {
+      ctx.font = `800 ${W < 640 ? 15 : 20}px Inter, system-ui`;
+      ctx.fillStyle = '#ff7a3d';
+      ctx.fillText('31 AI agents.', W/2, ty);
+      ctx.font = `600 ${W < 640 ? 12 : 16}px Inter, system-ui`;
+      ctx.fillStyle = '#b8b1a8';
+      ctx.fillText('One website. Live.', W/2, ty + (W < 640 ? 17 : 22));
+    }
+    ctx.restore();
   }
-  const reader = new FileReader();
-  reader.onload = e => {
-    const img = new Image();
-    img.onload = () => {
-      uploadedImg = img;
-      uploadedImgUrl = e.target.result;
-      resultImg = null; resultImgUrl = null; resultBlob = null;
-      showingResult = false; fadeProgress = 0;
-      shapes = []; sparks = [];
-      dropText.style.display = 'none';
-      fileInfo.style.display = 'block';
-      fileInfo.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><strong>${file.name}</strong><br><small>${img.width}×${img.height}</small>`;
-      document.getElementById('downloadBtn').style.display = 'none';
-    };
-    img.src = e.target.result;
-  };
-  reader.readAsDataURL(file);
+
+  requestAnimationFrame(render);
 }
 
-function getImageBounds() {
-  const img = (showingResult && resultImg) ? resultImg : uploadedImg;
-  if (!img) return null;
-  const maxW = W * 0.5, maxH = H * 0.55;
-  const ratio = Math.min(maxW / img.width, maxH / img.height, 1);
-  const w = img.width * ratio, h = img.height * ratio;
-  const x = (W - w) / 2;
-  const y = (H - h) / 2 + 20;
-  return { x, y, w, h };
-}
-
-// ============ HF TOKEN UI ============
-const hfTokenInput = document.getElementById('hfToken');
-const saveTokenBtn = document.getElementById('saveTokenBtn');
-const tokenStatus  = document.getElementById('tokenStatus');
-
-// load token dari localStorage
-try {
-  const saved = localStorage.getItem('hf_token');
-  if (saved) {
-    hfTokenInput.value = saved;
-    tokenStatus.textContent = 'Token tersimpan (img2img aktif)';
-    tokenStatus.className = 'ok';
-  }
-} catch (e) {}
-
-saveTokenBtn.addEventListener('click', () => {
-  const t = hfTokenInput.value.trim();
-  if (!t) {
-    try { localStorage.removeItem('hf_token'); } catch (e) {}
-    tokenStatus.textContent = 'Token kosong — hanya text2img (generate ulang)';
-    tokenStatus.className = 'err';
-    return;
-  }
-  if (!t.startsWith('hf_')) {
-    tokenStatus.textContent = 'Format token harus diawali "hf_"';
-    tokenStatus.className = 'err';
-    return;
-  }
-  try { localStorage.setItem('hf_token', t); } catch (e) {}
-  tokenStatus.textContent = 'Token tersimpan (img2img aktif)';
-  tokenStatus.className = 'ok';
-});
-
-function getHfToken() {
-  const t = hfTokenInput.value.trim();
-  return t.startsWith('hf_') ? t : null;
-}
-
-// ============ AI: HF img2img ============
+// ============ AI (HF img2img + Pollinations fallback) ============
 async function hfImg2Img(prompt, imageDataUrl, token) {
   const url = 'https://router.huggingface.co/fal-ai/black-forest-labs/FLUX.1-Kontext-dev';
   const res = await fetch(url, {
@@ -549,23 +943,15 @@ async function hfImg2Img(prompt, imageDataUrl, token) {
       'Authorization': `Bearer ${token}`,
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify({
-      prompt: prompt,
-      image_url: imageDataUrl
-    })
+    body: JSON.stringify({ prompt, image_url: imageDataUrl })
   });
   if (!res.ok) {
-    let errTxt = '';
-    try { errTxt = await res.text(); } catch (e) {}
-    throw new Error(`HF ${res.status}: ${errTxt.slice(0, 180)}`);
+    let t = ''; try { t = await res.text(); } catch(e){}
+    throw new Error(`HF ${res.status}: ${t.slice(0,150)}`);
   }
   const data = await res.json();
-  const imgUrl = (data.images && data.images[0] && data.images[0].url)
-              || (data.image && data.image.url)
-              || data.url;
-  if (!imgUrl) {
-    throw new Error('HF response tanpa URL gambar');
-  }
+  const imgUrl = (data.images && data.images[0] && data.images[0].url) || (data.image && data.image.url) || data.url;
+  if (!imgUrl) throw new Error('HF response tanpa URL');
   const img = await new Promise((resolve, reject) => {
     const i = new Image();
     i.onload = () => resolve(i);
@@ -575,7 +961,6 @@ async function hfImg2Img(prompt, imageDataUrl, token) {
   return { img, url: imgUrl, blob: null, mode: 'img2img' };
 }
 
-// ============ AI: Pollinations text2img (fallback) ============
 async function pollinationsText2Img(prompt) {
   const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=1024&nologo=true&seed=${Math.floor(Math.random()*1e6)}`;
   try {
@@ -586,7 +971,7 @@ async function pollinationsText2Img(prompt) {
     const img = await new Promise((resolve, reject) => {
       const i = new Image();
       i.onload = () => resolve(i);
-      i.onerror = () => reject(new Error('Image decode fail'));
+      i.onerror = () => reject(new Error('Decode fail'));
       i.src = blobUrl;
     });
     return { img, url: blobUrl, blob, mode: 'text2img' };
@@ -596,52 +981,49 @@ async function pollinationsText2Img(prompt) {
       img.onload = () => resolve({ img, url, blob: null, mode: 'text2img' });
       img.onerror = () => reject(new Error('AI generation gagal'));
       img.src = url;
-      setTimeout(() => { if (!img.complete) reject(new Error('Timeout 60s')); }, 60000);
+      setTimeout(() => { if (!img.complete) reject(new Error('Timeout')); }, 60000);
     });
   }
 }
 
-// ============ UNIFIED GENERATOR ============
-async function generateImageWithAI(prompt, imageDataUrl, token) {
-  if (token && imageDataUrl) {
+let lastHfError = '';
+async function generateWithAI(prompt) {
+  const token = getSavedToken();
+  const dataUrl = uploadedImgUrl;
+  if (token && dataUrl) {
     try {
-      return await hfImg2Img(prompt, imageDataUrl, token);
+      return await hfImg2Img(prompt, dataUrl, token);
     } catch (e) {
-      console.warn('HF img2img gagal, fallback text2img:', e);
-      // simpan error terakhir untuk ditampilkan
-      window.__lastHfError = e.message;
+      lastHfError = e.message;
+      addLog('HF', 'img2img gagal → fallback text2img');
     }
   }
   return await pollinationsText2Img(prompt);
 }
 
-// ============ PROCESS WITH AI ============
-async function processWithAI(prompt) {
+// ============ PROCESS PROMPT ============
+let promptLock = false;
+async function processPrompt(prompt) {
+  if (promptLock || processing) return;
+  promptLock = true;
   processing = true;
   processingStart = time;
+  scanY = getArtboardRect().y;
   showingResult = false;
   fadeProgress = 0;
   resultImg = null; resultImgUrl = null; resultBlob = null;
-  window.__lastHfError = null;
+  lastHfError = '';
 
-  while (agents.length < SWARM_AGENTS) {
-    agents.push(createAgent(agents.length));
-  }
-  renderAgentList();
-
-  const bounds = getImageBounds();
-  currentSwarmBounds = bounds;
-
-  agents.forEach(a => a.startSwarming(bounds));
-
-  document.getElementById('sendBtn').disabled = true;
-  document.getElementById('addBtn').disabled = true;
-
-  const token = getHfToken();
+  // Kalau belum upload PNG, buat artboard gambar dari prompt juga
+  const token = getSavedToken();
   processingMode = (token && uploadedImgUrl) ? 'img2img' : 'text2img';
 
+  document.getElementById('sendBtn').disabled = true;
+  updateDockUI();
+  addLog('Build', `Starting ${processingMode.toUpperCase()} for "${prompt.slice(0,28)}${prompt.length>28?'…':''}"`);
+
   try {
-    const { img, url, blob, mode } = await generateImageWithAI(prompt, uploadedImgUrl, token);
+    const { img, url, blob, mode } = await generateWithAI(prompt);
     resultImg = img;
     resultImgUrl = url;
     resultBlob = blob;
@@ -649,14 +1031,14 @@ async function processWithAI(prompt) {
     fadeProgress = 0;
     processingMode = mode;
 
-    // Kalau HF gagal tapi fallback sukses, kasih tau user
-    if (mode === 'text2img' && token && uploadedImgUrl && window.__lastHfError) {
-      tokenStatus.textContent = 'HF img2img gagal: ' + window.__lastHfError;
-      tokenStatus.className = 'err';
-    } else if (mode === 'img2img') {
-      tokenStatus.textContent = 'img2img berhasil — gambar diedit AI';
-      tokenStatus.className = 'ok';
+    if (!uploadedImg) {
+      // Pakai hasil AI sebagai gambar artboard
+      uploadedImg = img;
+      uploadedImgUrl = url;
     }
+
+    layerDone = Math.min(layerTotal, layerDone + 120);
+    updateDockUI();
 
     document.getElementById('downloadBtn').style.display = 'inline-flex';
     document.getElementById('downloadBtn').onclick = () => {
@@ -668,199 +1050,160 @@ async function processWithAI(prompt) {
         window.open(resultImgUrl, '_blank');
       }
     };
+
+    addLog(mode.toUpperCase(), 'Result ready ✓', true);
+    if (token && uploadedImgUrl && mode === 'text2img' && lastHfError) {
+      addLog('HF', 'Fallback text2img: ' + lastHfError.slice(0,40));
+    }
   } catch (e) {
-    console.error('AI error:', e);
-    alert('AI gagal: ' + e.message + '\nCoba lagi atau cek koneksi.');
+    console.error(e);
+    addLog('Error', e.message);
+    alert('AI gagal: ' + e.message);
   }
 
-  agents.forEach(a => a.stopSwarming());
-  currentSwarmBounds = null;
   processing = false;
   document.getElementById('sendBtn').disabled = false;
-  document.getElementById('addBtn').disabled = false;
+  updateDockUI();
+  promptLock = false;
 }
 
-// ============ RENDER LOOP ============
-function drawImageAt(bounds, img) {
-  if (!img) return;
-  ctx.drawImage(img, bounds.x, bounds.y, bounds.w, bounds.h);
-  ctx.strokeStyle = 'rgba(99,102,241,0.4)';
-  ctx.lineWidth = 2;
-  roundRect(bounds.x, bounds.y, bounds.w, bounds.h, 10);
-  ctx.stroke();
-}
-
-function render(now) {
-  const dt = Math.min(50, now - lastT); lastT = now;
-  if (!paused) time += dt;
-
-  ctx.fillStyle = '#0a0a0f'; ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = 'rgba(255,255,255,0.025)'; ctx.lineWidth = 1;
-  for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
-  for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
-
-  shapes.forEach(s => {
-    const age = (time - s.born)/1000;
-    ctx.globalAlpha = s.alpha * Math.min(1, age*4);
-    ctx.strokeStyle = s.color; ctx.fillStyle = s.color + '22'; ctx.lineWidth = 2;
-    const x = Math.min(s.x1, s.x2), y = Math.min(s.y1, s.y2);
-    const w = Math.abs(s.x2-s.x1), h = Math.abs(s.y2-s.y1);
-    if (s.type === 'rect') { roundRect(x, y, w, h, 8); ctx.fill(); ctx.stroke(); }
-    else if (s.type === 'pill') { roundRect(x, y, w, h, Math.min(w,h)/2); ctx.fill(); ctx.stroke(); }
-    else if (s.type === 'circle') { ctx.beginPath(); ctx.arc((s.x1+s.x2)/2, (s.y1+s.y2)/2, Math.min(w,h)/2, 0, Math.PI*2); ctx.fill(); ctx.stroke(); }
-    else if (s.type === 'text') { ctx.fillStyle = s.color; ctx.font = '600 16px Inter'; ctx.fillText(s.agent + ' draft', x, y + 22); }
-    else if (s.type === 'line') { ctx.beginPath(); ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); ctx.stroke(); }
-    else if (s.type === 'path') { ctx.beginPath(); ctx.moveTo(s.x1, s.y1); ctx.quadraticCurveTo((s.x1+s.x2)/2 + 20, (s.y1+s.y2)/2 - 20, s.x2, s.y2); ctx.stroke(); }
-    ctx.globalAlpha = 1;
-  });
-
-  const bounds = getImageBounds();
-  if (bounds) {
-    if (showingResult && resultImg) {
-      fadeProgress = Math.min(1, fadeProgress + 0.03);
-      ctx.globalAlpha = 1;
-      drawImageAt(bounds, uploadedImg);
-      ctx.globalAlpha = fadeProgress;
-      drawImageAt(bounds, resultImg);
-      ctx.globalAlpha = 1;
-    } else {
-      drawImageAt(bounds, uploadedImg);
-    }
-  }
-
-  if (processing && bounds) {
-    const scanY = bounds.y + ((time * 0.3) % bounds.h);
-    ctx.save();
-    ctx.shadowColor = 'rgba(99,102,241,1)';
-    ctx.shadowBlur = 24;
-    ctx.strokeStyle = 'rgba(99,102,241,0.85)';
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(bounds.x, scanY); ctx.lineTo(bounds.x + bounds.w, scanY); ctx.stroke();
-    ctx.restore();
-    const grad = ctx.createLinearGradient(0, scanY - 40, 0, scanY);
-    grad.addColorStop(0, 'rgba(99,102,241,0)');
-    grad.addColorStop(1, 'rgba(99,102,241,0.15)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(bounds.x, scanY - 40, bounds.w, 40);
-
-    const elapsed = ((time - processingStart) / 1000).toFixed(1);
-    const modeLabel = processingMode === 'img2img' ? 'IMG2IMG' : 'TEXT2IMG';
-    const ptext = `AI ${modeLabel} bekerja... ${elapsed}s`;
-    ctx.font = '600 13px Inter, system-ui';
-    const tw = ctx.measureText(ptext).width;
-    const boltSize = 14;
-    const gap = 6;
-    const total = boltSize + gap + tw;
-    const centerX = bounds.x + bounds.w/2;
-    const baseY = bounds.y + bounds.h + 26;
-    const startX = centerX - total/2;
-    drawBoltIcon(startX, baseY - 12, boltSize, '#818cf8');
-    ctx.fillStyle = '#818cf8';
-    ctx.textAlign = 'left';
-    ctx.fillText(ptext, startX + boltSize + gap, baseY);
-  }
-
-  if (!paused) agents.forEach(a => a.update(dt));
-  agents.forEach(a => a.draw());
-
-  if (!paused) {
-    for (let i = sparks.length - 1; i >= 0; i--) {
-      const p = sparks[i];
-      p.x += p.vx; p.y += p.vy; p.vy += 0.15; p.life -= 0.02;
-      if (p.life <= 0) sparks.splice(i, 1);
-    }
-  }
-  sparks.forEach(p => {
-    ctx.globalAlpha = p.life; ctx.fillStyle = p.color;
-    ctx.beginPath(); ctx.arc(p.x, p.y, 2.5*p.life, 0, Math.PI*2); ctx.fill();
-  });
-  ctx.globalAlpha = 1;
-
-  if (mouse.active) {
-    ctx.strokeStyle = 'rgba(99,102,241,0.55)'; ctx.lineWidth = 1;
-    const r = 20 + Math.sin(time/200)*4;
-    ctx.beginPath(); ctx.arc(mouse.x, mouse.y, r, 0, Math.PI*2); ctx.stroke();
-    ctx.beginPath(); ctx.arc(mouse.x, mouse.y, 3, 0, Math.PI*2);
-    ctx.fillStyle = 'rgba(99,102,241,0.85)'; ctx.fill();
-  }
-
-  ctx.fillStyle = 'rgba(10,10,15,0.65)'; ctx.fillRect(0, 0, W, 28);
-  ctx.font = '600 11px Inter, system-ui'; ctx.fillStyle = processing ? '#818cf8' : '#6b7280';
-  const status = processing
-    ? `AI ${processingMode === 'img2img' ? 'IMG2IMG' : 'TEXT2IMG'} PROCESSING — ${agents.length} agen aktif`
-    : `${agents.length} agen  ·  ${shapes.length} elemen  ·  ${paused ? 'JEDA' : 'LIVE'}`;
-  ctx.fillText(status, 300, 18);
-
-  requestAnimationFrame(render);
-}
-
-// ============ INTERACTION ============
-canvas.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.active = true; });
-canvas.addEventListener('mouseleave', () => { mouse.active = false; });
-canvas.addEventListener('click', e => {
-  mouse.x = e.clientX; mouse.y = e.clientY;
-  agents.forEach(a => {
-    if (a.state === 'thinking' && Math.random() < 0.55) {
-      a.tx = e.clientX + (Math.random()-0.5)*150;
-      a.ty = e.clientY + (Math.random()-0.5)*150;
-      a.state = 'moving'; a.stateTimer = 3000;
-    }
-  });
-  for (let i = 0; i < 8; i++) {
-    const ang = (Math.PI*2*i)/8;
-    sparks.push({ x: e.clientX, y: e.clientY, vx: Math.cos(ang)*3, vy: Math.sin(ang)*3, life: 1, color: '#6366f1' });
-  }
+// ============ FILE UPLOAD ============
+const fileInput = document.getElementById('fileInput');
+document.getElementById('uploadBtn').addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (f) handleFile(f);
 });
 
-document.getElementById('addBtn').addEventListener('click', () => {
-  const a = createAgent(agents.length);
-  agents.push(a);
-  if (processing && currentSwarmBounds) a.startSwarming(currentSwarmBounds);
-  renderAgentList();
+function handleFile(file) {
+  if (!file.type.startsWith('image/')) { alert('Harus gambar PNG/JPG/WEBP'); return; }
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const img = new Image();
+    img.onload = () => {
+      uploadedImg = img;
+      uploadedImgUrl = ev.target.result;
+      resultImg = null; resultImgUrl = null; resultBlob = null;
+      showingResult = false; fadeProgress = 0;
+      document.getElementById('downloadBtn').style.display = 'none';
+      addLog('Upload', `${file.name} (${img.width}×${img.height})`);
+      // arahkan agen ke artboard
+      agents.forEach(a => a.pickNewTarget());
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+// ============ TOKEN MODAL ============
+const settingsModal = document.getElementById('settingsModal');
+const hfTokenInput = document.getElementById('hfToken');
+const tokenMsg = document.getElementById('tokenMsg');
+
+function getSavedToken() {
+  const t = hfTokenInput.value.trim();
+  return t.startsWith('hf_') ? t : null;
+}
+try {
+  const saved = localStorage.getItem('hf_token');
+  if (saved && saved.startsWith('hf_')) {
+    hfTokenInput.value = saved;
+    tokenMsg.textContent = 'Token tersimpan — img2img aktif.';
+    tokenMsg.className = 'ok';
+  }
+} catch(e){}
+
+document.getElementById('tokenBtn').addEventListener('click', () => settingsModal.classList.add('open'));
+document.getElementById('closeModalBtn').addEventListener('click', () => settingsModal.classList.remove('open'));
+settingsModal.addEventListener('click', e => { if (e.target === settingsModal) settingsModal.classList.remove('open'); });
+
+document.getElementById('saveTokenBtn').addEventListener('click', () => {
+  const t = hfTokenInput.value.trim();
+  if (!t) {
+    try { localStorage.removeItem('hf_token'); } catch(e){}
+    tokenMsg.textContent = 'Token dihapus. Mode text2img (Pollinations).';
+    tokenMsg.className = 'err';
+    return;
+  }
+  if (!t.startsWith('hf_')) {
+    tokenMsg.textContent = 'Token harus diawali "hf_"';
+    tokenMsg.className = 'err';
+    return;
+  }
+  try { localStorage.setItem('hf_token', t); } catch(e){}
+  tokenMsg.textContent = 'Token tersimpan — img2img aktif.';
+  tokenMsg.className = 'ok';
+  settingsModal.classList.remove('open');
+});
+
+// ============ CONTROLS ============
+document.getElementById('logToggleBtn').addEventListener('click', () => {
+  const d = document.getElementById('logDrawer');
+  d.classList.toggle('open');
+  document.getElementById('logToggleBtn').classList.toggle('active', d.classList.contains('open'));
 });
 
 document.getElementById('pauseBtn').addEventListener('click', () => {
   paused = !paused;
   document.getElementById('pauseLabel').textContent = paused ? 'Lanjut' : 'Jeda';
-  document.getElementById('pauseIcon').innerHTML = paused ? ICON_PLAY_PATHS : ICON_PAUSE_PATHS;
+  document.getElementById('pauseIcon').innerHTML = paused ? ICON_PLAY : ICON_PAUSE;
+  updateDockUI();
 });
 
-document.getElementById('clearBtn').addEventListener('click', () => { shapes = []; sparks = []; });
+document.getElementById('clearBtn').addEventListener('click', () => {
+  uploadedImg = null; uploadedImgUrl = null;
+  resultImg = null; resultImgUrl = null; resultBlob = null;
+  showingResult = false; fadeProgress = 0;
+  document.getElementById('downloadBtn').style.display = 'none';
+  layerDone = 177;
+  activeChecks = [];
+  addLog('Reset', 'Artboard kembali ke default UI');
+  updateDockUI();
+});
 
-// === PROMPT HANDLER ===
-let promptLock = false;
-document.getElementById('sendBtn').addEventListener('click', async () => {
-  if (promptLock) return;
+document.getElementById('sendBtn').addEventListener('click', () => {
   const val = document.getElementById('promptInput').value.trim();
   if (!val) return;
-
-  if (uploadedImg && !processing) {
-    promptLock = true;
-    document.getElementById('promptInput').value = '';
-    await processWithAI(val);
-    promptLock = false;
-  } else if (!uploadedImg) {
-    const n = Math.min(agents.length, 3 + Math.floor(Math.random()*4));
-    const chosen = [...agents].sort(() => Math.random()-0.5).slice(0, n);
-    chosen.forEach(a => {
-      a.startThinking(1200, `"${val.slice(0,22)}${val.length>22?'…':''}"`);
-      a.stateTimer = 1200 + Math.random()*800;
-    });
-    document.getElementById('promptInput').value = '';
-  }
+  document.getElementById('promptInput').value = '';
+  processPrompt(val);
 });
+
 document.getElementById('promptInput').addEventListener('keydown', e => {
   if (e.key === 'Enter') document.getElementById('sendBtn').click();
 });
+
+// canvas click → pancing agen sekitar klik
+canvas.addEventListener('pointerdown', e => {
+  mouse.x = e.clientX; mouse.y = e.clientY; mouse.active = true;
+  agents.forEach(a => {
+    if (Math.random() < 0.35) {
+      a.tx = e.clientX + rand(-70, 70);
+      a.ty = e.clientY + rand(-70, 70);
+      a.thinkTimer = rand(800, 2000);
+      a.pulse = 1;
+    }
+  });
+});
+
+// keyboard space pause
 window.addEventListener('keydown', e => {
   if (e.code === 'Space' && e.target.tagName !== 'INPUT') {
-    e.preventDefault(); document.getElementById('pauseBtn').click();
+    e.preventDefault();
+    document.getElementById('pauseBtn').click();
   }
 });
 
 // ============ BOOT ============
-agents.push(...Array.from({ length: BASE_AGENTS }, (_, i) => createAgent(i)));
-renderAgentList();
+agents = AGENT_DEFS.map((def, i) => {
+  const a = new Agent(def, i);
+  a.pickNewTarget();
+  return a;
+});
+initAvatars();
+updateDockUI();
+addLog('System', '31 AI agents online');
+addLog('Layout', 'Hero, Nav, Cards, Tokens mounted');
+addLog('QA', '✓ contrast passed', true);
 requestAnimationFrame(render);
 </script>
 </body>
