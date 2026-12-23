@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>AI Design Swarm — Multi Cursor Canvas</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#0a0a0f; color:#e0e0e8; font-family:'Inter',system-ui,sans-serif; overflow:hidden; }
+  #canvas { display:block; cursor:crosshair; }
+
+  .panel {
+    position:fixed; background:rgba(20,20,30,0.85); backdrop-filter:blur(12px);
+    border:1px solid rgba(255,255,255,0.08); border-radius:14px; padding:14px; z-index:10;
+  }
+  #ui { top:16px; left:16px; width:270px; }
+  #ui h1 { font-size:13px; font-weight:600; margin-bottom:10px; display:flex; align-items:center; gap:7px; }
+  #filePanel { top:16px; right:16px; width:250px; }
+  #filePanel h2 { font-size:12px; font-weight:600; margin-bottom:10px; display:flex; align-items:center; gap:6px; }
+  #filePanel h2 svg { opacity:.85; }
+
+  .dot { width:8px; height:8px; border-radius:50%; background:#4ade80; box-shadow:0 0 8px #4ade80; animation:pulse 1.6s infinite; }
+  @keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:.35 } }
+
+  #agents { display:flex; flex-direction:column; gap:5px; max-height:340px; overflow-y:auto; }
+  #agents::-webkit-scrollbar { width:4px } #agents::-webkit-scrollbar-thumb { background:#333; border-radius:2px }
+  .agent { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:8px; background:rgba(255,255,255,0.03); font-size:11.5px; }
+  .swatch { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
+  .agent .name { flex:1; }
+  .agent .role { color:#6b7280; font-size:10px; }
+  .agent .status { font-size:9.5px; color:#6b7280; text-transform:uppercase; letter-spacing:.5px; }
+  .agent .status.active { color:#4ade80; }
+
+  #controls { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); display:flex; gap:8px; z-index:10; }
+  button { background:rgba(30,30,45,0.9); color:#e0e0e8; border:1px solid rgba(255,255,255,0.1); padding:9px 16px; border-radius:10px; font-size:12px; cursor:pointer; font-family:inherit; transition:all .15s; }
+  button:hover { background:rgba(60,60,90,0.9); border-color:rgba(255,255,255,0.25); }
+  button.primary { background:#6366f1; border-color:#6366f1; }
+  button.primary:hover { background:#818cf8; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.btn-flex { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+  button.btn-flex svg { flex-shrink:0; }
+
+  #prompt { position:fixed; bottom:66px; left:50%; transform:translateX(-50%); display:flex; gap:8px; z-index:10; width:min(520px,90vw); }
+  #prompt input { flex:1; background:rgba(20,20,30,0.9); border:1px solid rgba(255,255,255,0.12); border-radius:10px; padding:10px 14px; color:#e0e0e8; font-size:12.5px; font-family:inherit; outline:none; }
+  #prompt input:focus { border-color:#6366f1; }
+
+  #info { position:fixed; bottom:16px; left:16px; background:rgba(20,20,30,0.85); backdrop-filter:blur(12px); border:1px solid rgba(255,255,255,0.08); border-radius:14px; padding:10px 12px; font-size:10.5px; color:#9ca3af; max-width:220px; line-height:1.6; z-index:10; }
+  #info b { color:#e0e0e8; }
+  .kbd { display:inline-block; background:rgba(255,255,255,0.08); border-radius:4px; padding:1px 5px; font-size:10px; font-family:monospace; }
+
+  #dropZone {
+    border:2px dashed rgba(99,102,241,0.4); border-radius:10px; padding:18px 12px;
+    text-align:center; cursor:pointer; transition:all .2s; font-size:11.5px; color:#9ca3af;
+  }
+  #dropZone:hover, #dropZone.dragover { border-color:#6366f1; background:rgba(99,102,241,0.1); color:#e0e0e8; }
+  #dropText svg { display:block; margin:0 auto 6px; }
+  #fileInfo { font-size:11px; color:#4ade80; line-height:1.5; word-break:break-all; }
+  #fileInfo strong { color:#e0e0e8; }
+  #fileInfo svg { vertical-align:-2px; margin-right:4px; }
+
+  .token-section { margin-top:12px; padding-top:10px; border-top:1px solid rgba(255,255,255,0.08); }
+  .token-label { font-size:10.5px; color:#9ca3af; margin-bottom:6px; display:flex; align-items:center; gap:5px; }
+  #hfToken { width:100%; background:rgba(10,10,15,0.8); border:1px solid rgba(255,255,255,0.12); border-radius:8px; padding:7px 9px; color:#e0e0e8; font-size:11px; font-family:monospace; outline:none; }
+  #hfToken:focus { border-color:#6366f1; }
+  #saveTokenBtn { margin-top:6px; width:100%; padding:6px 10px; font-size:10.5px; }
+  #tokenStatus { font-size:10px; margin-top:5px; line-height:1.4; color:#9ca3af; }
+  #tokenStatus.ok { color:#4ade80; }
+  #tokenStatus.err { color:#fb7185; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+
+<div class="panel" id="ui">
+  <h1><span class="dot"></span> AI Design Swarm</h1>
+  <div id="agents"></div>
+</div>
+
+<div class="panel" id="filePanel">
+  <h2>
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+      <circle cx="8.5" cy="8.5" r="1.5"/>
+      <polyline points="21 15 16 10 5 21"/>
+    </svg>
+    Gambar Target
+  </h2>
+  <div id="dropZone">
+    <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" style="display:none">
+    <div id="dropText">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/>
+        <line x1="12" y1="3" x2="12" y2="15"/>
+      </svg>
+      Upload PNG<br><small style="opacity:.7">klik atau drag-drop</small>
+    </div>
+    <div id="fileInfo" style="display:none"></div>
+  </div>
+
+  <div class="token-section">
+    <div class="token-label">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>
+      </svg>
+      HF Token (img2img)
+    </div>
+    <input id="hfToken" type="password" placeholder="hf_..." autocomplete="off" spellcheck="false">
+    <button id="saveTokenBtn">Simpan Token</button>
+    <div id="tokenStatus">Token gratis dari huggingface.co/settings/tokens</div>
+  </div>
+</div>
+
+<div id="info">
+  <b>Multi-Cursor AI Canvas</b><br>
+  Upload PNG → tulis prompt → AI edit gambar.<br>
+  <span class="kbd">Enter</span> kirim · <span class="kbd">Spasi</span> jeda
+</div>
+
+<div id="prompt">
+  <input id="promptInput" placeholder="Prompt edit, mis: 'jadikan cyberpunk neon'" />
+  <button id="sendBtn" class="primary">Kirim</button>
+</div>
+
+<div id="controls">
+  <button id="addBtn">+ Agen</button>
+  <button id="pauseBtn" class="btn-flex">
+    <svg id="pauseIcon" width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
+      <rect x="6" y="5" width="4" height="14" rx="1"/>
+      <rect x="14" y="5" width="4" height="14" rx="1"/>
+    </svg>
+    <span id="pauseLabel">Jeda</span>
+  </button>
+  <button id="clearBtn">Bersihkan</button>
+  <button id="downloadBtn" class="btn-flex" style="display:none">
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+      <polyline points="7 10 12 15 17 10"/>
+      <line x1="12" y1="15" x2="12" y2="3"/>
+    </svg>
+    Unduh
+  </button>
+</div>
+
+<script>
+// ============ ICON PATHS ============
+const ICON_PAUSE_PATHS = '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>';
+const ICON_PLAY_PATHS  = '<path d="M8 5v14l11-7z"/>';
+
+// ============ SETUP ============
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let W, H, DPR;
+function resize() {
+  DPR = window.devicePixelRatio || 1;
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = W * DPR; canvas.height = H * DPR;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener('resize', resize); resize();
+
+// ============ CONSTANTS ============
+const NAMES  = ['Atlas','Nova','Orion','Lyra','Vega','Zephyr','Echo','Pixel','Quill','Sage','Mira','Kai','Rin','Zeta','Lumen','Astra','Bolt','Flux','Glyph','Halo','Cinder','Drift','Ember','Fable','Glim','Hush','Ion','Jinx','Kite','Loop','Mono','Nyx','Opal','Pico','Quip','Rune','Sable','Tess','Ulric','Vex'];
+const ROLES  = ['Layout','Typography','Color','Components','Copywriting','Icons','Spacing','Motion','Review','Research'];
+const COLORS = ['#f472b6','#60a5fa','#4ade80','#fbbf24','#a78bfa','#fb7185','#34d399','#38bdf8','#f97316','#c084fc','#2dd4bf','#facc15','#e879f9','#22d3ee'];
+const THINK_LINES = ['menganalisis...','memilih warna...','menyusun layout...','mengecek grid...','menulis copy...','memilih font...','menghitung spacing...','review komponen...','render preview...','menyeimbangkan kontras...'];
+const SWARM_LINES = ['mengedit piksel...','menghapus noise...','menyeimbangkan warna...','menajamkan detail...','menyusun ulang...','restyle...','render layer...','blend...','enhance...','redraw...'];
+const SHAPE_TYPES = ['rect','circle','text','line','pill','path'];
+const BASE_AGENTS = 40;
+const SWARM_AGENTS = 50;
+
+// ============ STATE ============
+let agents = [], shapes = [], sparks = [];
+let mouse = { x: W/2, y: H/2, active:false };
+let time = 0, lastT = performance.now(), paused = false;
+
+// Image & AI state
+let uploadedImg = null, uploadedImgUrl = null;
+let resultImg = null, resultImgUrl = null, resultBlob = null;
+let showingResult = false, fadeProgress = 0;
+let processing = false, processingStart = 0;
+let currentSwarmBounds = null;
+let processingMode = ''; // 'img2img' | 'text2img'
+
+const pick = a => a[Math.floor(Math.random()*a.length)];
+const uid  = () => Math.random().toString(36).slice(2,9);
+
+function roundRect(x, y, w, h, r) {
+  if (w < 0) { x += w; w = -w; } if (h < 0) { y += h; h = -h; }
+  r = Math.min(r, w/2, h/2);
+  ctx.beginPath();
+  ctx.moveTo(x+r, y);
+  ctx.arcTo(x+w, y, x+w, y+h, r);
+  ctx.arcTo(x+w, y+h, x, y+h, r);
+  ctx.arcTo(x, y+h, x, y, r);
+  ctx.arcTo(x, y, x+w, y, r);
+  ctx.closePath();
+}
+
+function drawBoltIcon(x, y, size, color) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = color;
+  const s = size;
+  ctx.beginPath();
+  ctx.moveTo(s*0.55, 0);
+  ctx.lineTo(0, s*0.6);
+  ctx.lineTo(s*0.45, s*0.6);
+  ctx.lineTo(s*0.3, s);
+  ctx.lineTo(s*0.75, s*0.45);
+  ctx.lineTo(s*0.35, s*0.45);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+// ============ AGENT ============
+class Agent {
+  constructor(name, role, color) {
+    this.id = uid(); this.name = name; this.role = role; this.color = color;
+    this.x = Math.random()*W; this.y = Math.random()*H;
+    this.tx = this.x; this.ty = this.y;
+    this.speed = 1.5 + Math.random()*1.3;
+    this.state = 'thinking';
+    this.stateTimer = Math.random()*1500;
+    this.trail = [];
+    this.bubbleText = '';
+    this.bubbleTimer = 0;
+    this.drawType = null; this.drawProgress = 0; this.drawDuration = 0;
+    this.drawStart = null; this.drawEnd = null;
+    this.targetBounds = null;
+  }
+  startThinking(ms, text) {
+    this.state = 'thinking';
+    this.stateTimer = ms;
+    this.bubbleText = text || pick(THINK_LINES);
+    this.bubbleTimer = ms;
+  }
+  pickTarget() {
+    if (mouse.active && Math.random() < 0.35) {
+      this.tx = mouse.x + (Math.random()-0.5)*220;
+      this.ty = mouse.y + (Math.random()-0.5)*220;
+    } else {
+      this.tx = W*0.12 + Math.random()*W*0.76;
+      this.ty = H*0.15 + Math.random()*H*0.72;
+    }
+  }
+  startDrawing() {
+    this.state = 'drawing';
+    this.drawType = pick(SHAPE_TYPES);
+    this.drawProgress = 0;
+    this.drawDuration = 1200 + Math.random()*2200;
+    const w = 60 + Math.random()*180, h = 40 + Math.random()*120;
+    this.drawStart = { x: this.tx - w/2, y: this.ty - h/2 };
+    this.drawEnd   = { x: this.tx + w/2, y: this.ty + h/2 };
+  }
+  startSwarming(bounds) {
+    this.state = 'swarming';
+    this.targetBounds = bounds;
+    this.trail = [];
+    this.tx = bounds.x + Math.random() * bounds.w;
+    this.ty = bounds.y + Math.random() * bounds.h;
+    this.bubbleText = pick(SWARM_LINES);
+    this.bubbleTimer = 2500;
+  }
+  stopSwarming() {
+    if (this.state === 'swarming') {
+      this.startThinking(500 + Math.random()*900);
+      this.targetBounds = null;
+    }
+  }
+  update(dt) {
+    this.stateTimer -= dt;
+    if (this.bubbleTimer > 0) this.bubbleTimer -= dt;
+
+    if (this.state === 'thinking' && this.stateTimer <= 0) {
+      this.pickTarget();
+      this.state = 'moving';
+      this.stateTimer = 3000 + Math.random()*2000;
+    }
+    else if (this.state === 'moving') {
+      const dx = this.tx - this.x, dy = this.ty - this.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 12 || this.stateTimer <= 0) {
+        this.x = this.tx; this.y = this.ty;
+        if (Math.random() < 0.65) this.startDrawing();
+        else this.startThinking(500 + Math.random()*1000);
+      } else {
+        const step = this.speed * (dt/16);
+        this.x += (dx/d)*step; this.y += (dy/d)*step;
+      }
+    }
+    else if (this.state === 'drawing') {
+      this.drawProgress += dt / this.drawDuration;
+      if (this.drawProgress >= 1) {
+        shapes.push({
+          type: this.drawType,
+          x1: this.drawStart.x, y1: this.drawStart.y,
+          x2: this.drawEnd.x,   y2: this.drawEnd.y,
+          color: this.color, alpha: 0.9, born: time, agent: this.name
+        });
+        this.spawnSparks(this.drawEnd.x, this.drawEnd.y);
+        this.startThinking(400 + Math.random()*900);
+      }
+    }
+    else if (this.state === 'swarming') {
+      const b = this.targetBounds;
+      const dx = this.tx - this.x, dy = this.ty - this.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 14) {
+        this.tx = b.x + Math.random() * b.w;
+        this.ty = b.y + Math.random() * b.h;
+        if (Math.random() < 0.35) {
+          this.spawnSparks(this.x, this.y);
+          this.bubbleText = pick(SWARM_LINES);
+          this.bubbleTimer = 1800;
+        }
+      } else {
+        const step = this.speed * 2.2 * (dt/16);
+        this.x += (dx/d)*step; this.y += (dy/d)*step;
+      }
+    }
+
+    if (this.state !== 'swarming') {
+      this.trail.push({ x: this.x, y: this.y, t: time });
+      if (this.trail.length > 15) this.trail.shift();
+    }
+  }
+  spawnSparks(x, y) {
+    for (let i = 0; i < 6; i++) sparks.push({
+      x, y,
+      vx: (Math.random()-0.5)*4,
+      vy: (Math.random()-0.5)*4 - 1,
+      life: 1, color: this.color
+    });
+  }
+  draw() {
+    if (this.state !== 'swarming') {
+      for (const t of this.trail) {
+        const age = (time - t.t) / 1000;
+        const alpha = Math.max(0, 0.35 - age*0.8);
+        if (alpha <= 0) continue;
+        ctx.beginPath();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = this.color;
+        ctx.arc(t.x, t.y, 2 + (1-alpha)*2, 0, Math.PI*2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    if (this.state === 'drawing' && this.drawStart) {
+      const p = this.drawProgress;
+      const x1 = this.drawStart.x, y1 = this.drawStart.y;
+      const x2 = this.drawEnd.x,   y2 = this.drawEnd.y;
+      ctx.globalAlpha = 0.6;
+      ctx.strokeStyle = this.color;
+      ctx.lineWidth = 2;
+      const w = (x2-x1)*p, h = (y2-y1)*p;
+      if (this.drawType === 'rect') { ctx.strokeRect(x1, y1, w, h); }
+      else if (this.drawType === 'pill') { roundRect(x1, y1, w, h, Math.min(Math.abs(w),Math.abs(h))/2); ctx.stroke(); }
+      else if (this.drawType === 'text') { ctx.fillStyle = this.color; ctx.font = '600 16px Inter'; ctx.fillText('Aa', x1, y1 + Math.abs(h)); }
+      else if (this.drawType === 'circle') {
+        const r = Math.min(Math.abs(w), Math.abs(h))/2;
+        ctx.beginPath(); ctx.arc((x1+x2)/2, (y1+y2)/2, r, 0, Math.PI*2); ctx.stroke();
+      }
+      else if (this.drawType === 'line') { ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x1+(x2-x1)*p, y1+(y2-y1)*p); ctx.stroke(); }
+      else if (this.drawType === 'path') {
+        ctx.beginPath(); ctx.moveTo(x1, y1);
+        ctx.quadraticCurveTo((x1+x2)/2 + 20, (y1+y2)/2 - 20, x1+(x2-x1)*p, y1+(y2-y1)*p);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      this.x = x1 + (x2-x1)*p;
+      this.y = y1 + (y2-y1)*p;
+    }
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.shadowColor = this.color;
+    ctx.shadowBlur = (this.state === 'drawing' || this.state === 'swarming') ? 16 : 10;
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(0, 17); ctx.lineTo(5, 12.5);
+    ctx.lineTo(8.5, 19); ctx.lineTo(12, 17.4); ctx.lineTo(8.5, 11);
+    ctx.lineTo(14, 10.5); ctx.closePath();
+    ctx.fillStyle = this.color; ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.restore();
+
+    ctx.font = '600 10px Inter, system-ui';
+    const tw = ctx.measureText(this.name).width;
+    const lx = this.x + 12, ly = this.y + 19;
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    roundRect(lx - 4, ly - 11, tw + 10, 16, 5); ctx.fill();
+    ctx.fillStyle = this.color;
+    ctx.fillText(this.name, lx, ly + 1);
+
+    if ((this.state === 'thinking' || this.state === 'swarming') && this.bubbleTimer > 0) {
+      const b = this.bubbleText;
+      ctx.font = '500 10px Inter, system-ui';
+      const bw = ctx.measureText(b).width + 14;
+      const bx = this.x + 12, by = this.y - 8;
+      ctx.fillStyle = 'rgba(20,20,30,0.92)';
+      roundRect(bx, by - 19, bw, 20, 7); ctx.fill();
+      ctx.strokeStyle = this.color; ctx.lineWidth = 1; ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(bx + 6, by - 19); ctx.lineTo(bx, by - 24); ctx.lineTo(bx + 11, by - 19);
+      ctx.closePath(); ctx.fillStyle = 'rgba(20,20,30,0.92)'; ctx.fill();
+      ctx.fillStyle = '#e0e0e8';
+      ctx.fillText(b, bx + 7, by - 5);
+      const dots = Math.floor((time/180) % 4);
+      ctx.fillStyle = this.color;
+      for (let i = 0; i < dots; i++) {
+        ctx.beginPath();
+        ctx.arc(bx + 7 + i*5, by + 5, 1.5, 0, Math.PI*2);
+        ctx.fill();
+      }
+    }
+  }
+}
+
+// ============ AGENT MGMT ============
+function createAgent(i) {
+  const baseName = NAMES[i % NAMES.length];
+  const name = i < NAMES.length ? baseName : baseName + ' ' + (Math.floor(i/NAMES.length)+1);
+  const role  = ROLES[i % ROLES.length];
+  const color = COLORS[i % COLORS.length];
+  const a = new Agent(name, role, color);
+  a.startThinking(800 + Math.random()*1500);
+  return a;
+}
+function renderAgentList() {
+  const el = document.getElementById('agents');
+  el.innerHTML = '';
+  agents.forEach(a => {
+    const d = document.createElement('div');
+    d.className = 'agent';
+    d.innerHTML = `<span class="swatch" style="background:${a.color};box-shadow:0 0 6px ${a.color}"></span>
+      <span class="name">${a.name} <span class="role">· ${a.role}</span></span>
+      <span class="status">${a.state}</span>`;
+    el.appendChild(d);
+  });
+}
+setInterval(() => {
+  document.querySelectorAll('.agent').forEach((el, i) => {
+    const a = agents[i]; if (!a) return;
+    const s = el.querySelector('.status');
+    s.textContent = a.state;
+    s.className = 'status' + ((a.state === 'drawing' || a.state === 'thinking' || a.state === 'swarming') ? ' active' : '');
+  });
+}, 180);
+
+// ============ IMAGE HANDLING ============
+const fileInput = document.getElementById('fileInput');
+const dropZone  = document.getElementById('dropZone');
+const dropText  = document.getElementById('dropText');
+const fileInfo  = document.getElementById('fileInfo');
+
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('dragover');
+  const f = e.dataTransfer.files[0]; if (f) handleFile(f);
+});
+fileInput.addEventListener('change', e => {
+  if (e.target.files[0]) handleFile(e.target.files[0]);
+});
+
+function handleFile(file) {
+  if (!file.type.startsWith('image/')) {
+    alert('File harus gambar (PNG/JPG/WEBP)'); return;
+  }
+  const reader = new FileReader();
+  reader.onload = e => {
+    const img = new Image();
+    img.onload = () => {
+      uploadedImg = img;
+      uploadedImgUrl = e.target.result;
+      resultImg = null; resultImgUrl = null; resultBlob = null;
+      showingResult = false; fadeProgress = 0;
+      shapes = []; sparks = [];
+      dropText.style.display = 'none';
+      fileInfo.style.display = 'block';
+      fileInfo.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><strong>${file.name}</strong><br><small>${img.width}×${img.height}</small>`;
+      document.getElementById('downloadBtn').style.display = 'none';
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function getImageBounds() {
+  const img = (showingResult && resultImg) ? resultImg : uploadedImg;
+  if (!img) return null;
+  const maxW = W * 0.5, maxH = H * 0.55;
+  const ratio = Math.min(maxW / img.width, maxH / img.height, 1);
+  const w = img.width * ratio, h = img.height * ratio;
+  const x = (W - w) / 2;
+  const y = (H - h) / 2 + 20;
+  return { x, y, w, h };
+}
+
+// ============ HF TOKEN UI ============
+const hfTokenInput = document.getElementById('hfToken');
+const saveTokenBtn = document.getElementById('saveTokenBtn');
+const tokenStatus  = document.getElementById('tokenStatus');
+
+// load token dari localStorage
+try {
+  const saved = localStorage.getItem('hf_token');
+  if (saved) {
+    hfTokenInput.value = saved;
+    tokenStatus.textContent = 'Token tersimpan (img2img aktif)';
+    tokenStatus.className = 'ok';
+  }
+} catch (e) {}
+
+saveTokenBtn.addEventListener('click', () => {
+  const t = hfTokenInput.value.trim();
+  if (!t) {
+    try { localStorage.removeItem('hf_token'); } catch (e) {}
+    tokenStatus.textContent = 'Token kosong — hanya text2img (generate ulang)';
+    tokenStatus.className = 'err';
+    return;
+  }
+  if (!t.startsWith('hf_')) {
+    tokenStatus.textContent = 'Format token harus diawali "hf_"';
+    tokenStatus.className = 'err';
+    return;
+  }
+  try { localStorage.setItem('hf_token', t); } catch (e) {}
+  tokenStatus.textContent = 'Token tersimpan (img2img aktif)';
+  tokenStatus.className = 'ok';
+});
+
+function getHfToken() {
+  const t = hfTokenInput.value.trim();
+  return t.startsWith('hf_') ? t : null;
+}
+
+// ============ AI: HF img2img ============
+async function hfImg2Img(prompt, imageDataUrl, token) {
+  const url = 'https://router.huggingface.co/fal-ai/black-forest-labs/FLUX.1-Kontext-dev';
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      prompt: prompt,
+      image_url: imageDataUrl
+    })
+  });
+  if (!res.ok) {
+    let errTxt = '';
+    try { errTxt = await res.text(); } catch (e) {}
+    throw new Error(`HF ${res.status}: ${errTxt.slice(0, 180)}`);
+  }
+  const data = await res.json();
+  const imgUrl = (data.images && data.images[0] && data.images[0].url)
+              || (data.image && data.image.url)
+              || data.url;
+  if (!imgUrl) {
+    throw new Error('HF response tanpa URL gambar');
+  }
+  const img = await new Promise((resolve, reject) => {
+    const i = new Image();
+    i.onload = () => resolve(i);
+    i.onerror = () => reject(new Error('Gagal load hasil HF'));
+    i.src = imgUrl;
+  });
+  return { img, url: imgUrl, blob: null, mode: 'img2img' };
+}
+
+// ============ AI: Pollinations text2img (fallback) ============
+async function pollinationsText2Img(prompt) {
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=1024&nologo=true&seed=${Math.floor(Math.random()*1e6)}`;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const blob = await res.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error('Image decode fail'));
+      i.src = blobUrl;
+    });
+    return { img, url: blobUrl, blob, mode: 'text2img' };
+  } catch (e) {
+    return await new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve({ img, url, blob: null, mode: 'text2img' });
+      img.onerror = () => reject(new Error('AI generation gagal'));
+      img.src = url;
+      setTimeout(() => { if (!img.complete) reject(new Error('Timeout 60s')); }, 60000);
+    });
+  }
+}
+
+// ============ UNIFIED GENERATOR ============
+async function generateImageWithAI(prompt, imageDataUrl, token) {
+  if (token && imageDataUrl) {
+    try {
+      return await hfImg2Img(prompt, imageDataUrl, token);
+    } catch (e) {
+      console.warn('HF img2img gagal, fallback text2img:', e);
+      // simpan error terakhir untuk ditampilkan
+      window.__lastHfError = e.message;
+    }
+  }
+  return await pollinationsText2Img(prompt);
+}
+
+// ============ PROCESS WITH AI ============
+async function processWithAI(prompt) {
+  processing = true;
+  processingStart = time;
+  showingResult = false;
+  fadeProgress = 0;
+  resultImg = null; resultImgUrl = null; resultBlob = null;
+  window.__lastHfError = null;
+
+  while (agents.length < SWARM_AGENTS) {
+    agents.push(createAgent(agents.length));
+  }
+  renderAgentList();
+
+  const bounds = getImageBounds();
+  currentSwarmBounds = bounds;
+
+  agents.forEach(a => a.startSwarming(bounds));
+
+  document.getElementById('sendBtn').disabled = true;
+  document.getElementById('addBtn').disabled = true;
+
+  const token = getHfToken();
+  processingMode = (token && uploadedImgUrl) ? 'img2img' : 'text2img';
+
+  try {
+    const { img, url, blob, mode } = await generateImageWithAI(prompt, uploadedImgUrl, token);
+    resultImg = img;
+    resultImgUrl = url;
+    resultBlob = blob;
+    showingResult = true;
+    fadeProgress = 0;
+    processingMode = mode;
+
+    // Kalau HF gagal tapi fallback sukses, kasih tau user
+    if (mode === 'text2img' && token && uploadedImgUrl && window.__lastHfError) {
+      tokenStatus.textContent = 'HF img2img gagal: ' + window.__lastHfError;
+      tokenStatus.className = 'err';
+    } else if (mode === 'img2img') {
+      tokenStatus.textContent = 'img2img berhasil — gambar diedit AI';
+      tokenStatus.className = 'ok';
+    }
+
+    document.getElementById('downloadBtn').style.display = 'inline-flex';
+    document.getElementById('downloadBtn').onclick = () => {
+      if (resultBlob) {
+        const burl = URL.createObjectURL(resultBlob);
+        const a = document.createElement('a');
+        a.href = burl; a.download = 'ai-result.png'; a.click();
+      } else if (resultImgUrl) {
+        window.open(resultImgUrl, '_blank');
+      }
+    };
+  } catch (e) {
+    console.error('AI error:', e);
+    alert('AI gagal: ' + e.message + '\nCoba lagi atau cek koneksi.');
+  }
+
+  agents.forEach(a => a.stopSwarming());
+  currentSwarmBounds = null;
+  processing = false;
+  document.getElementById('sendBtn').disabled = false;
+  document.getElementById('addBtn').disabled = false;
+}
+
+// ============ RENDER LOOP ============
+function drawImageAt(bounds, img) {
+  if (!img) return;
+  ctx.drawImage(img, bounds.x, bounds.y, bounds.w, bounds.h);
+  ctx.strokeStyle = 'rgba(99,102,241,0.4)';
+  ctx.lineWidth = 2;
+  roundRect(bounds.x, bounds.y, bounds.w, bounds.h, 10);
+  ctx.stroke();
+}
+
+function render(now) {
+  const dt = Math.min(50, now - lastT); lastT = now;
+  if (!paused) time += dt;
+
+  ctx.fillStyle = '#0a0a0f'; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = 'rgba(255,255,255,0.025)'; ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+  for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+
+  shapes.forEach(s => {
+    const age = (time - s.born)/1000;
+    ctx.globalAlpha = s.alpha * Math.min(1, age*4);
+    ctx.strokeStyle = s.color; ctx.fillStyle = s.color + '22'; ctx.lineWidth = 2;
+    const x = Math.min(s.x1, s.x2), y = Math.min(s.y1, s.y2);
+    const w = Math.abs(s.x2-s.x1), h = Math.abs(s.y2-s.y1);
+    if (s.type === 'rect') { roundRect(x, y, w, h, 8); ctx.fill(); ctx.stroke(); }
+    else if (s.type === 'pill') { roundRect(x, y, w, h, Math.min(w,h)/2); ctx.fill(); ctx.stroke(); }
+    else if (s.type === 'circle') { ctx.beginPath(); ctx.arc((s.x1+s.x2)/2, (s.y1+s.y2)/2, Math.min(w,h)/2, 0, Math.PI*2); ctx.fill(); ctx.stroke(); }
+    else if (s.type === 'text') { ctx.fillStyle = s.color; ctx.font = '600 16px Inter'; ctx.fillText(s.agent + ' draft', x, y + 22); }
+    else if (s.type === 'line') { ctx.beginPath(); ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); ctx.stroke(); }
+    else if (s.type === 'path') { ctx.beginPath(); ctx.moveTo(s.x1, s.y1); ctx.quadraticCurveTo((s.x1+s.x2)/2 + 20, (s.y1+s.y2)/2 - 20, s.x2, s.y2); ctx.stroke(); }
+    ctx.globalAlpha = 1;
+  });
+
+  const bounds = getImageBounds();
+  if (bounds) {
+    if (showingResult && resultImg) {
+      fadeProgress = Math.min(1, fadeProgress + 0.03);
+      ctx.globalAlpha = 1;
+      drawImageAt(bounds, uploadedImg);
+      ctx.globalAlpha = fadeProgress;
+      drawImageAt(bounds, resultImg);
+      ctx.globalAlpha = 1;
+    } else {
+      drawImageAt(bounds, uploadedImg);
+    }
+  }
+
+  if (processing && bounds) {
+    const scanY = bounds.y + ((time * 0.3) % bounds.h);
+    ctx.save();
+    ctx.shadowColor = 'rgba(99,102,241,1)';
+    ctx.shadowBlur = 24;
+    ctx.strokeStyle = 'rgba(99,102,241,0.85)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(bounds.x, scanY); ctx.lineTo(bounds.x + bounds.w, scanY); ctx.stroke();
+    ctx.restore();
+    const grad = ctx.createLinearGradient(0, scanY - 40, 0, scanY);
+    grad.addColorStop(0, 'rgba(99,102,241,0)');
+    grad.addColorStop(1, 'rgba(99,102,241,0.15)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(bounds.x, scanY - 40, bounds.w, 40);
+
+    const elapsed = ((time - processingStart) / 1000).toFixed(1);
+    const modeLabel = processingMode === 'img2img' ? 'IMG2IMG' : 'TEXT2IMG';
+    const ptext = `AI ${modeLabel} bekerja... ${elapsed}s`;
+    ctx.font = '600 13px Inter, system-ui';
+    const tw = ctx.measureText(ptext).width;
+    const boltSize = 14;
+    const gap = 6;
+    const total = boltSize + gap + tw;
+    const centerX = bounds.x + bounds.w/2;
+    const baseY = bounds.y + bounds.h + 26;
+    const startX = centerX - total/2;
+    drawBoltIcon(startX, baseY - 12, boltSize, '#818cf8');
+    ctx.fillStyle = '#818cf8';
+    ctx.textAlign = 'left';
+    ctx.fillText(ptext, startX + boltSize + gap, baseY);
+  }
+
+  if (!paused) agents.forEach(a => a.update(dt));
+  agents.forEach(a => a.draw());
+
+  if (!paused) {
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const p = sparks[i];
+      p.x += p.vx; p.y += p.vy; p.vy += 0.15; p.life -= 0.02;
+      if (p.life <= 0) sparks.splice(i, 1);
+    }
+  }
+  sparks.forEach(p => {
+    ctx.globalAlpha = p.life; ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 2.5*p.life, 0, Math.PI*2); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  if (mouse.active) {
+    ctx.strokeStyle = 'rgba(99,102,241,0.55)'; ctx.lineWidth = 1;
+    const r = 20 + Math.sin(time/200)*4;
+    ctx.beginPath(); ctx.arc(mouse.x, mouse.y, r, 0, Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(mouse.x, mouse.y, 3, 0, Math.PI*2);
+    ctx.fillStyle = 'rgba(99,102,241,0.85)'; ctx.fill();
+  }
+
+  ctx.fillStyle = 'rgba(10,10,15,0.65)'; ctx.fillRect(0, 0, W, 28);
+  ctx.font = '600 11px Inter, system-ui'; ctx.fillStyle = processing ? '#818cf8' : '#6b7280';
+  const status = processing
+    ? `AI ${processingMode === 'img2img' ? 'IMG2IMG' : 'TEXT2IMG'} PROCESSING — ${agents.length} agen aktif`
+    : `${agents.length} agen  ·  ${shapes.length} elemen  ·  ${paused ? 'JEDA' : 'LIVE'}`;
+  ctx.fillText(status, 300, 18);
+
+  requestAnimationFrame(render);
+}
+
+// ============ INTERACTION ============
+canvas.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.active = true; });
+canvas.addEventListener('mouseleave', () => { mouse.active = false; });
+canvas.addEventListener('click', e => {
+  mouse.x = e.clientX; mouse.y = e.clientY;
+  agents.forEach(a => {
+    if (a.state === 'thinking' && Math.random() < 0.55) {
+      a.tx = e.clientX + (Math.random()-0.5)*150;
+      a.ty = e.clientY + (Math.random()-0.5)*150;
+      a.state = 'moving'; a.stateTimer = 3000;
+    }
+  });
+  for (let i = 0; i < 8; i++) {
+    const ang = (Math.PI*2*i)/8;
+    sparks.push({ x: e.clientX, y: e.clientY, vx: Math.cos(ang)*3, vy: Math.sin(ang)*3, life: 1, color: '#6366f1' });
+  }
+});
+
+document.getElementById('addBtn').addEventListener('click', () => {
+  const a = createAgent(agents.length);
+  agents.push(a);
+  if (processing && currentSwarmBounds) a.startSwarming(currentSwarmBounds);
+  renderAgentList();
+});
+
+document.getElementById('pauseBtn').addEventListener('click', () => {
+  paused = !paused;
+  document.getElementById('pauseLabel').textContent = paused ? 'Lanjut' : 'Jeda';
+  document.getElementById('pauseIcon').innerHTML = paused ? ICON_PLAY_PATHS : ICON_PAUSE_PATHS;
+});
+
+document.getElementById('clearBtn').addEventListener('click', () => { shapes = []; sparks = []; });
+
+// === PROMPT HANDLER ===
+let promptLock = false;
+document.getElementById('sendBtn').addEventListener('click', async () => {
+  if (promptLock) return;
+  const val = document.getElementById('promptInput').value.trim();
+  if (!val) return;
+
+  if (uploadedImg && !processing) {
+    promptLock = true;
+    document.getElementById('promptInput').value = '';
+    await processWithAI(val);
+    promptLock = false;
+  } else if (!uploadedImg) {
+    const n = Math.min(agents.length, 3 + Math.floor(Math.random()*4));
+    const chosen = [...agents].sort(() => Math.random()-0.5).slice(0, n);
+    chosen.forEach(a => {
+      a.startThinking(1200, `"${val.slice(0,22)}${val.length>22?'…':''}"`);
+      a.stateTimer = 1200 + Math.random()*800;
+    });
+    document.getElementById('promptInput').value = '';
+  }
+});
+document.getElementById('promptInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('sendBtn').click();
+});
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space' && e.target.tagName !== 'INPUT') {
+    e.preventDefault(); document.getElementById('pauseBtn').click();
+  }
+});
+
+// ============ BOOT ============
+agents.push(...Array.from({ length: BASE_AGENTS }, (_, i) => createAgent(i)));
+renderAgentList();
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
