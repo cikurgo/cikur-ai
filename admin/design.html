@@ -143,7 +143,7 @@ async function askAI(prompt,spec){
   const key=$('key').value.trim();
   if(!key&&!$('freeAI').checked)return null;
   const c=CATS[spec.cat];
-  const q=`Anda penulis web. Permintaan: "${prompt}". Bidang: ${c[2]}. Balas HANYA JSON berbahasa Indonesia: {"name":"nama merek","title":"judul maks 8 kata","sub":"1 kalimat","cta":"2 kata","features":["Judul|penjelasan","Judul|penjelasan","Judul|penjelasan"],"products":["a","b","c"],"accent":"#rrggbb"}. Jangan mengarang testimoni, angka prestasi, alamat, atau nomor telepon.`;
+  const q=`Anda penulis web. Permintaan: "${prompt}". Bidang: ${c[2]}. Balas HANYA JSON berbahasa Indonesia: {"name":"nama merek","title":"judul maks 8 kata","sub":"1 kalimat","cta":"ajakan 2 kata","features":["Judul|penjelasan","Judul|penjelasan","Judul|penjelasan"],"products":["<nama produk nyata 1>","<nama produk nyata 2>","<nama produk nyata 3>"],"accent":"#rrggbb"}. Nama produk harus spesifik sesuai bidang, bukan huruf atau tanda kurung. Pakai bahasa Indonesia baku yang wajar. Jangan mengarang testimoni, angka prestasi, alamat, atau nomor telepon.`;
   const parse=x=>JSON.parse(x.slice(x.indexOf('{'),x.lastIndexOf('}')+1));
   if(key){
     for(const model of ['openai/gpt-oss-120b','openai/gpt-oss-20b']){
@@ -162,7 +162,7 @@ async function askAI(prompt,spec){
 function mergeAI(s,j){
   if(!j)return;
   const str=(v,n)=>typeof v==='string'&&v.trim()?v.trim().slice(0,n):null;
-  const list=v=>Array.isArray(v)&&v.length>=3&&v.slice(0,3).every(x=>typeof x==='string')?v.slice(0,3).map(x=>x.slice(0,90)):null;
+  const list=v=>Array.isArray(v)&&v.length>=3&&v.slice(0,3).every(x=>typeof x==='string'&&x.trim().length>2&&!/[<>]/.test(x))?v.slice(0,3).map(x=>x.slice(0,90)):null;
   if(!s.accent&&/^#[0-9a-f]{6}$/i.test(j.accent))s.accent=j.accent;
   s.ai={name:str(j.name,30),title:str(j.title,90),sub:str(j.sub,200),cta:str(j.cta,28),features:list(j.features),products:list(j.products)};
 }
@@ -249,7 +249,7 @@ const AGENTS=[
 ['Build','#fde047',()=>{report.nodes=all('body *').length;return [q('main'),report.nodes+' elemen dirakit']}],
 ['QA','#5eead4',()=>{const de=D.documentElement;let over=de.scrollWidth-de.clientWidth;if(over>1){css('qa','body{overflow-x:hidden}*{min-width:0;overflow-wrap:anywhere}');report.fix=1}report.h1=all('h1').length;report.empty=all('section').filter(s=>!s.textContent.trim()&&!s.querySelector('img')).map(s=>(s.remove(),s.id)).length;return [q('main'),over>1?`luber ${over}px diperbaiki`:'tidak ada luber layar']}],
 ['Review','#86efac',()=>{const ok=[report.contrast>=4.5,report.h1===1,all('img').every(i=>i.alt),!!q('meta[name=description]'),D.documentElement.scrollWidth<=D.documentElement.clientWidth+1];report.score=ok.filter(Boolean).length;return [q('h1'),`${report.score}/${ok.length} pemeriksaan lolos`]}],
-['Deploy','#4ade80',()=>{$('dlBtn').disabled=false;store.set('studio_spec',JSON.stringify(spec));return [q('body'),'siap diunduh']}]
+['Deploy','#4ade80',()=>{$('dlBtn').disabled=false;store.set('studio_spec3',JSON.stringify(spec));return [q('body'),'siap diunduh']}]
 ];
 function vars(){css('vars',`:root{--bg:${P.bg};--surface:${P.surface};--text:${P.text};--muted:${P.muted};--accent:${P.accent};--accent2:${P.accent2};--on:${P.on};--link:${P.link};--r:${P.radius}px;--line:color-mix(in srgb,var(--text) 14%,transparent)}`)}
 
@@ -296,7 +296,7 @@ async function run(fast){
   $('state').textContent=failed?failed+' agen gagal (lihat Log)':`Selesai, ${report.score}/5 cek lolos. Ketuk teks untuk mengedit`;
 }
 function makeEditable(){
-  all('[data-k]').forEach(n=>{n.contentEditable='true';n.addEventListener('input',()=>{spec.over[n.dataset.k]=n.textContent;store.set('studio_spec',JSON.stringify(spec))})});
+  all('[data-k]').forEach(n=>{n.contentEditable='true';n.addEventListener('input',()=>{spec.over[n.dataset.k]=n.textContent;store.set('studio_spec3',JSON.stringify(spec))})});
   D.addEventListener('click',e=>{const a=e.target.closest('a'),b=e.target.closest('button');if(a){e.preventDefault();if(!a.isContentEditable){const t=D.getElementById(a.getAttribute('href').slice(1));t&&t.scrollIntoView()}}if(b)e.preventDefault();if(e.target.closest('summary[contenteditable]'))e.preventDefault()});
   all('details').forEach(d=>d.open=true);
 }
@@ -323,7 +323,34 @@ async function submit(){
   }catch(e){log('Sistem','Error: '+e.message);$('state').textContent='Error: '+e.message}
   finally{lock(false)}
 }
-const loadImg=url=>new Promise(ok=>{const i=new Image(),t=setTimeout(()=>ok(false),60000);i.onload=()=>{clearTimeout(t);ok(true)};i.onerror=()=>{clearTimeout(t);ok(false)};i.src=url});
+const GAP=50000; // batas gratis: 1 foto per 45 detik
+const loadImg=(url,cors)=>new Promise(ok=>{const i=new Image();if(cors)i.crossOrigin='anonymous';const t=setTimeout(()=>ok(null),60000);i.onload=()=>{clearTimeout(t);ok(i)};i.onerror=()=>{clearTimeout(t);ok(null)};i.src=url});
+// Pemberitahuan "Free limit reached" dikirim sebagai gambar biasa: kenali dari latar krem di tepinya
+function isLimit(img){
+  try{const c=document.createElement('canvas');c.width=c.height=50;const x=c.getContext('2d');x.drawImage(img,0,0,50,50);
+    return [[1,1],[48,1],[1,48],[48,48],[48,35]].every(([a,b])=>{const [r,g,bl]=x.getImageData(a,b,1,1).data;return r>240&&g>235&&bl>215&&r-bl>=6&&r-bl<35});
+  }catch(e){return false}
+}
+async function fetchPhoto(url,alive){
+  for(let n=0;n<2;n++){
+    const wait=(+store.get('last_img')||0)+GAP-Date.now();
+    if(wait>0){log('Image',`menunggu jatah foto ${Math.ceil(wait/1000)} dtk`);await sleep(Math.min(wait,GAP))}
+    if(!alive())return null;
+    store.set('last_img',Date.now());
+    const u=url+n;let img=await loadImg(u,true);const checked=!!img;
+    if(!img)img=await loadImg(u,false);
+    store.set('last_img',Date.now());
+    if(!img)return null;
+    if(!checked||!isLimit(img)){
+      if(!checked)return u;
+      // simpan pikselnya langsung agar foto tidak diminta ulang ke server
+      const c=document.createElement('canvas'),k=Math.min(1,900/img.width);c.width=img.width*k;c.height=img.height*k;
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.82);
+    }
+    log('Image','batas gratis tercapai, coba lagi');
+  }
+  return null;
+}
 async function aiPhotos(gen){
   const views=['wide hero shot','product close-up','interior or setting','people enjoying it'];
   for(let i=0;i<4;i++){
@@ -332,14 +359,13 @@ async function aiPhotos(gen){
     if(i>0&&!has('galeri'))return;
     const url='https://image.pollinations.ai/prompt/'+encodeURIComponent(`professional photo, ${views[i]}, ${spec.brief}, no text`)+'?width=1024&height=768&nologo=true&seed='+((gen+i)%1e6);
     log('Image',`meminta foto AI ${i+1}...`);
-    const ok=await loadImg(url);
+    const got=await fetchPhoto(url,()=>spec&&spec.gen===gen);
     if(!spec||spec.gen!==gen)return;
-    if(ok){
-      (spec.photos=spec.photos||[])[i]=url;
-      const n=i?all('.gal')[i-1]:(spec.userPhoto?null:q('.hpic'));if(n)n.src=url;
-      store.set('studio_spec',JSON.stringify(spec));log('Image',`foto AI ${i+1} terpasang`);
+    if(got){
+      (spec.photos=spec.photos||[])[i]=got;
+      const n=i?all('.gal')[i-1]:(spec.userPhoto?null:q('.hpic'));if(n)n.src=got;
+      store.set('studio_spec3',JSON.stringify(spec));log('Image',`foto AI ${i+1} terpasang`);
     }else log('Image',`foto AI ${i+1} gagal, gambar vektor tetap dipakai`);
-    if(i<3)await sleep(16000); // batas pemakaian anonim
   }
 }
 
@@ -362,7 +388,7 @@ $('file').onchange=e=>{
     if(!spec){spec=parsePrompt('website',null).spec;$('dlBtn').disabled=false}
     spec.hero=data;spec.userPhoto=true;
     const h=D.querySelector('.hpic');
-    if(h){h.src=data;store.set('studio_spec',JSON.stringify(spec));log('Image','foto Anda dipasang')}else{lock(true);run(false).finally(()=>lock(false))}
+    if(h){h.src=data;store.set('studio_spec3',JSON.stringify(spec));log('Image','foto Anda dipasang')}else{lock(true);run(false).finally(()=>lock(false))}
   };
   img.onerror=()=>{$('state').textContent='Gambar tidak bisa dibaca'};
   img.src=url;
@@ -382,15 +408,15 @@ function welcome(){
   blankDoc();
   D.body.innerHTML='<div style="font:16px/1.6 system-ui;color:#c9c2ba;text-align:center;padding:90px 30px"><h2 style="color:#ff7a3d">31 agen siap</h2><p>Tulis website yang Anda mau di bawah, lalu tekan Kirim.</p></div>';
 }
-$('resetBtn').onclick=()=>{spec=null;store.del('studio_spec');$('log').innerHTML='';$('dlBtn').disabled=true;$('prog').firstChild.style.width=0;$('layers').textContent='0 elemen';$('state').textContent='Siap';welcome()};
+$('resetBtn').onclick=()=>{spec=null;store.del('studio_spec3');$('log').innerHTML='';$('dlBtn').disabled=true;$('prog').firstChild.style.width=0;$('layers').textContent='0 elemen';$('state').textContent='Siap';welcome()};
 $('key').value=store.get('groq_key')||'';
 $('key').onchange=()=>{const v=$('key').value.trim();v?store.set('groq_key',v):store.del('groq_key')};
 addEventListener('resize',fit);
 new ResizeObserver(fit).observe($('stage'));
 fit();welcome();
 (async()=>{
-  try{const saved=JSON.parse(store.get('studio_spec'));if(saved&&CATS[saved.cat]&&STYLES[saved.style]){spec=saved;lock(true);await run(true);lock(false)}}
-  catch(e){store.del('studio_spec');spec=null;lock(false);welcome()}
+  try{const saved=JSON.parse(store.get('studio_spec3'));if(saved&&CATS[saved.cat]&&STYLES[saved.style]){spec=saved;lock(true);await run(true);lock(false)}}
+  catch(e){store.del('studio_spec3');spec=null;lock(false);welcome()}
 })();
 </script>
 </body>
