@@ -2,10 +2,11 @@
 <html lang="id">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="description" content="NEXUS Sentinel - Probe telemetri & privasi perangkat berbasis browser">
+<meta name="description" content="NEXUS Sentinel v3 - Browser Threat Analyzer, DOM Sanitizer & File Sanitizer">
 <meta name="theme-color" content="#070b14">
-<title>NEXUS Sentinel v1.2 — Audit Keamanan Perangkat</title>
+<title>NEXUS Sentinel v3 — Browser Threat Analyzer &amp; Sanitizer</title>
 <style>
 :root{--bg:#070b14;--s1:#0d1423;--s2:#121b2e;--line:#1f2b44;--txt:#dbe6ff;--dim:#7d8db0;--cy:#4de3ff;--ok:#46e6a8;--warn:#ffb54a;--bad:#ff5d73;--ui:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -105,6 +106,31 @@ footer{text-align:center;color:var(--dim);font-size:.74rem;padding:18px 8px}
 @keyframes shake{20%{transform:translateX(-4px)}40%{transform:translateX(4px)}60%{transform:translateX(-3px)}80%{transform:translateX(3px)}}
 @media (max-width:899px){.hero{grid-template-columns:1fr}.tabs{display:flex}.pane{display:none;max-height:none}.pane.active{display:flex}.panes{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+textarea,select{font:inherit;color:inherit}
+.nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:14px;padding:5px;border-radius:14px;background:rgba(13,20,35,.65);border:1px solid var(--line);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.nav button{padding:9px 6px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--dim);font-weight:650;font-size:.85rem}
+.nav button[aria-selected=true]{color:var(--cy);border-color:rgba(77,227,255,.45);background:rgba(77,227,255,.09);box-shadow:0 0 14px rgba(77,227,255,.15)}
+@media (max-width:520px){.nav{grid-template-columns:1fr 1fr}}
+.card{background:rgba(13,20,35,.82);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+.view[hidden]{display:none}
+.view{display:grid;gap:14px}#v-audit:not([hidden]){display:block}
+.badges{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.badge{font:700 .68rem var(--mono);letter-spacing:.6px;padding:4px 8px;border-radius:6px;color:var(--warn);border:1px solid rgba(255,181,74,.45)}
+.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.note{font-size:.8rem;color:var(--dim);margin:8px 0}
+textarea{width:100%;min-height:130px;padding:10px;border-radius:12px;background:#04070d;border:1px solid var(--line);font-family:var(--mono);font-size:.78rem;resize:vertical}
+select{min-height:40px;padding:6px 10px;border-radius:10px;background:var(--s2);border:1px solid var(--line)}
+.drop{display:block;width:100%;padding:22px 12px;margin-bottom:10px;text-align:center;border:2px dashed var(--line);border-radius:14px;background:transparent;color:var(--dim)}
+.drop.over{border-color:var(--cy);color:var(--cy)}
+pre.out{max-height:320px;overflow:auto;white-space:pre-wrap;word-break:break-all;padding:10px;border-radius:12px;background:#04070d;border:1px solid var(--line);font:.76rem/1.55 var(--mono)}
+.res{display:grid;gap:8px;list-style:none}
+.res li{padding:9px 12px;border-radius:12px;background:var(--s2);border-left:3px solid var(--line);font-size:.83rem;word-break:break-word}
+.res li.high{border-left-color:var(--bad)}.res li.med{border-left-color:var(--warn)}.res li.low{border-left-color:var(--cy)}
+.res small{display:block;color:var(--dim);font-family:var(--mono);margin-top:3px}
+.score{font:700 1.5rem var(--mono)}.score.high{color:var(--bad)}.score.med{color:var(--warn)}.score.low{color:var(--ok)}
+.safe{width:100%;height:340px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.hash{font:.72rem var(--mono);word-break:break-all;color:var(--dim)}
+.prev{max-width:100%;max-height:260px;border-radius:10px;border:1px solid var(--line)}
 </style>
 </head>
 <body>
@@ -134,10 +160,19 @@ footer{text-align:center;color:var(--dim);font-size:.74rem;padding:18px 8px}
 <header>
   <div class="brand">
     <div class="logo"><svg class="i"><use href="#i-shield"/></svg></div>
-    <div><h1>NEXUS Sentinel</h1><div class="sub">Audit keamanan &amp; privasi perangkat · v1.2</div></div>
+    <div><h1>NEXUS Sentinel</h1><div class="sub">Browser Threat Analyzer &amp; Sanitizer · v3</div></div>
   </div>
-  <div class="chips"><span class="chip"><svg class="i"><use href="#i-lock"/></svg>Client-side only</span><span class="chip">Tidak mengirim data ke server</span></div>
+  <div class="chips"><span class="chip"><svg class="i"><use href="#i-lock"/></svg>Client-side only</span><span class="chip">File tidak diunggah</span></div>
 </header>
+<div class="badges"><span class="badge">STATIC ANALYSIS ONLY</span><span class="badge">BROWSER-LEVEL SANITIZATION — NOT OS ANTIVIRUS</span></div>
+<nav class="nav" id="nav" role="tablist" aria-label="Fitur utama">
+  <button type="button" role="tab" data-view="audit" aria-selected="true">Privacy Audit</button>
+  <button type="button" role="tab" data-view="scan" aria-selected="false">DOM Scanner</button>
+  <button type="button" role="tab" data-view="dom" aria-selected="false">DOM Sanitizer</button>
+  <button type="button" role="tab" data-view="file" aria-selected="false">File Sanitizer</button>
+</nav>
+<div class="view" id="v-audit" role="tabpanel">
+<p class="note">Uji WebRTC menghubungi server STUN Google (stun.l.google.com), sehingga server itu melihat alamat IP Anda. Fitur lain berjalan lokal.</p>
 
 <section class="hero">
   <div class="card gcard" id="gcard">
@@ -185,11 +220,73 @@ footer{text-align:center;color:var(--dim);font-size:.74rem;padding:18px 8px}
     <div class="scroll" id="log" data-f="all"></div>
   </section>
 </main>
+</div>
+
+<section class="view" id="v-scan" role="tabpanel" hidden>
+  <div class="card">
+    <div class="hd"><h2><svg class="i"><use href="#i-search"/></svg>Page / DOM Scanner</h2><span class="score" id="sn-score">–</span></div>
+    <div class="tools">
+      <select id="sn-src" aria-label="Sumber pemindaian"><option value="live">Halaman aktif (file ini)</option><option value="paste">HTML yang ditempel</option></select>
+      <button class="btn" type="button" id="sn-run">Pindai DOM</button>
+      <button class="btn" type="button" id="sn-demo">Pasang elemen uji</button>
+    </div>
+    <p class="note">Browser tidak mengizinkan file ini membaca tab atau situs lain. Untuk memeriksa halaman lain, simpan sumber HTML-nya lalu tempel di sini. Script milik Sentinel sendiri tidak dihitung.</p>
+    <textarea id="sn-paste" placeholder="Tempel HTML di sini…" aria-label="HTML untuk dipindai" hidden></textarea>
+  </div>
+  <div class="card"><h2>Temuan</h2><p class="note" id="sn-sum">Belum dipindai.</p><ul class="res" id="sn-list"></ul></div>
+  <div class="card"><h2>Inventaris script</h2><ul class="res" id="sn-scripts" style="margin-top:10px"></ul></div>
+</section>
+
+<section class="view" id="v-dom" role="tabpanel" hidden>
+  <div class="card">
+    <div class="hd"><h2><svg class="i"><use href="#i-shield"/></svg>DOM Sanitizer</h2></div>
+    <div class="tools">
+      <button class="btn" type="button" id="ds-strip">Strip Scripts &amp; Inline Handlers</button>
+      <button class="btn" type="button" id="ds-restore" disabled>Restore</button>
+      <button class="btn" type="button" id="ds-demo">Pasang elemen uji</button>
+    </div>
+    <p class="note">Reversibel selama sesi. Menghapus node script <b>tidak membatalkan</b> efek script yang sudah berjalan (timer, listener, data yang sudah terkirim). Handler yang dipasang lewat JavaScript tidak terlihat oleh pemindaian DOM.</p>
+    <p class="note" id="ds-sum">Belum ada yang dihapus.</p><ul class="res" id="ds-list"></ul>
+  </div>
+  <div class="card">
+    <div class="hd"><h2>Safe View</h2></div>
+    <div class="tools">
+      <select id="sv-src" aria-label="Sumber Safe View"><option value="live">Halaman aktif</option><option value="paste">HTML yang ditempel di DOM Scanner</option><option value="file">Input di File Sanitizer</option></select>
+      <button class="btn" type="button" id="sv-run">Render aman</button>
+      <button class="btn" type="button" id="sv-text">Tampilkan teks saja</button>
+    </div>
+    <p class="note" id="sv-sum">Iframe sandbox tanpa izin script, ditambah CSP yang memblokir jaringan.</p>
+    <iframe class="safe" id="sv-frame" sandbox="" referrerpolicy="no-referrer" title="Safe View" hidden></iframe>
+    <pre class="out" id="sv-pre" hidden></pre>
+  </div>
+</section>
+
+<section class="view" id="v-file" role="tabpanel" hidden>
+  <div class="card">
+    <div class="hd"><h2><svg class="i"><use href="#i-db"/></svg>File / Code Sanitizer</h2></div>
+    <button class="drop" type="button" id="fs-drop">Seret file ke sini atau ketuk untuk memilih<br><small>.html .js .json .txt .jpg .png · maks 2 MB</small></button>
+    <input type="file" id="fs-file" accept=".html,.htm,.js,.json,.txt,.jpg,.jpeg,.png" hidden>
+    <textarea id="fs-text" placeholder="…atau tempel kode / teks di sini" aria-label="Kode untuk dibersihkan"></textarea>
+    <div class="tools" style="margin-top:10px">
+      <button class="btn" type="button" id="fs-run">Analisis &amp; bersihkan teks</button>
+      <button class="btn" type="button" id="fs-dl" disabled><svg class="i"><use href="#i-download"/></svg>Unduh file bersih</button>
+      <button class="btn" type="button" id="fs-clear">Kosongkan</button>
+    </div>
+    <p class="note" id="fs-status" role="status">Belum ada input.</p>
+    <div class="hash" id="fs-hash"></div>
+  </div>
+  <div id="fs-results" class="view" hidden>
+    <div class="card"><div class="hd"><h2>Laporan</h2><span class="score" id="fs-score"></span></div><ul class="res" id="fs-list"></ul></div>
+    <div class="card" id="fs-declc"><h2>Lapisan decode (tidak dieksekusi)</h2><div id="fs-dec"></div></div>
+    <div class="card"><h2>Hasil bersih</h2><p class="note" id="fs-outnote"></p><pre class="out" id="fs-out"></pre><img class="prev" id="fs-img" alt="Pratinjau gambar bersih" hidden></div>
+    <div class="card" id="fs-rulec"><div class="hd"><h2>Rule generator</h2><button class="btn sm" type="button" id="fs-copy">Salin</button></div><pre class="out" id="fs-rules"></pre></div>
+  </div>
+</section>
 <footer>NEXUS Sentinel · Semua pemeriksaan berjalan lokal di browser Anda</footer>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script>
+<script id="nx-audit">
 (function () {
 'use strict';
 const $ = id => document.getElementById(id);
@@ -599,7 +696,7 @@ function reset() {
 
 // ===== Export / copy =====
 function exportJSON() {
-    const data = { tool: 'NEXUS Sentinel', version: '1.2', time: new Date().toISOString(), score, verdict: $('verdict').textContent, telemetry: tele, findings, log: logs };
+    const data = { tool: 'NEXUS Sentinel', version: '3.0', time: new Date().toISOString(), score, verdict: $('verdict').textContent, telemetry: tele, findings, log: logs };
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a'); a.href = url; a.download = 'nexus-sentinel-' + Date.now() + '.json';
     document.body.appendChild(a); a.click(); a.remove();
@@ -639,9 +736,579 @@ document.querySelector('.tabs').addEventListener('click', e => {
 
 // ===== Init =====
 buildSteps(); renderTele(); renderFindings(); setScanBtn(); setScore();
-resetLog('NEXUS Sentinel v1.2 siap.');
+resetLog('NEXUS Sentinel v3 siap.');
 log('Tekan “Jalankan scan” untuk menganalisis perangkat ini.');
 log('Catatan: ini probe browser (bukan antivirus). Hasil bersifat indikatif.', 'dim');
+})();
+</script>
+<script id="nx-tools">
+(function () {
+'use strict';
+const $ = id => document.getElementById(id);
+const OWN = [$('nx-audit'), document.currentScript];
+const MAX = 2 * 1024 * 1024;
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const level = n => n >= 60 ? 'high' : n >= 25 ? 'med' : 'low';
+const clip = (s, n = 140) => { s = String(s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
+const PTS = { high: 30, med: 15, low: 5 };
+
+function toast(m) { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 2200); }
+
+// ===== Navigation =====
+const nav = $('nav');
+nav.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    nav.querySelectorAll('button').forEach(x => x.setAttribute('aria-selected', x === b));
+    ['audit', 'scan', 'dom', 'file'].forEach(v => $('v-' + v).hidden = v !== b.dataset.view);
+});
+
+// ===== Static rules (patterns are only matched, never evaluated) =====
+const RULES = [
+    { id: 'eval_atob', sev: 'high', name: 'eval(atob(…)) — payload terenkode dieksekusi', re: /\beval\s*\(\s*(?:window\.)?atob\s*\(/i },
+    { id: 'eval', sev: 'med', name: 'Pemanggilan eval()', re: /\beval\s*\(/ },
+    { id: 'function_ctor', sev: 'med', name: 'Konstruktor Function()', re: /(?:\bnew\s+Function|(?<![.\w])Function)\s*\(/ },
+    { id: 'doc_write', sev: 'med', name: 'document.write', re: /\bdocument\s*\.\s*write(?:ln)?\s*\(/ },
+    { id: 'proto', sev: 'med', name: '__proto__ (indikasi prototype pollution)', re: /__proto__/ },
+    { id: 'hex_array', sev: 'med', name: 'String / array hex tersamarkan', re: /(?:\\x[0-9a-fA-F]{2}){6,}|(?:0x[0-9a-fA-F]{2}\s*,\s*){7,}0x[0-9a-fA-F]{2}|\b_0x[0-9a-f]{4,}\b/ },
+    { id: 'charcode', sev: 'low', name: 'String.fromCharCode', re: /String\s*\.\s*fromCharCode\s*\(/ },
+    { id: 'timer_str', sev: 'med', name: 'setTimeout/setInterval dengan string', re: /\bset(?:Timeout|Interval)\s*\(\s*["'`]/ },
+    { id: 'cookie', sev: 'med', name: 'Akses document.cookie', re: /\bdocument\s*\.\s*cookie\b/ },
+    { id: 'miner', sev: 'high', name: 'Indikasi penambang kripto', re: /coinhive|cryptonight|coin-?imp|stratum\+tcp/i },
+    { id: 'c2_url', sev: 'high', name: 'URL mencurigakan (IP mentah, webhook, tunnel, .onion)', re: /(?:https?|wss?):\/\/(?:\d{1,3}(?:\.\d{1,3}){3}|[\w.-]*(?:webhook\.site|oastify\.com|burpcollaborator\.net|requestbin|ngrok(?:-free)?\.(?:io|app)|\.onion|pastebin\.com\/raw)|api\.telegram\.org\/bot|discord(?:app)?\.com\/api\/webhooks)[^\s"'<>)]*/i },
+    { id: 'js_url', sev: 'med', name: 'URL javascript:', re: /javascript\s*:/i },
+    { id: 'script_tag', sev: 'low', name: 'Tag <script>', re: /<script\b/i },
+    { id: 'inline_on', sev: 'low', name: 'Atribut event inline (on*)', re: /<[^>]+\son[a-z]+\s*=/i }
+];
+const CODE_IDS = RULES.map(r => r.id).filter(i => !['js_url', 'script_tag', 'inline_on'].includes(i));
+function analyze(text, where, ids) {
+    const out = [];
+    for (const r of RULES) {
+        if (ids && !ids.includes(r.id)) continue;
+        const m = r.re.exec(text);
+        if (m) out.push({ id: r.id, sev: r.sev, name: r.name, where, hit: m[0], ctx: clip(text.slice(Math.max(0, m.index - 30), m.index + 90)) });
+    }
+    return out;
+}
+const scoreOf = f => Math.min(100, f.reduce((s, x) => s + PTS[x.sev], 0));
+function renderList(box, findings, empty) {
+    box.textContent = '';
+    if (!findings.length) { box.appendChild(el('li', empty)); return; }
+    const order = { high: 0, med: 1, low: 2 }, label = { high: 'TINGGI', med: 'SEDANG', low: 'RENDAH' };
+    [...findings].sort((a, b) => order[a.sev] - order[b.sev]).slice(0, 200).forEach(f => {
+        const li = el('li', null, f.sev);
+        li.appendChild(el('b', '[' + label[f.sev] + '] '));
+        li.appendChild(document.createTextNode(f.name + (f.where ? ' — ' + f.where : '')));
+        if (f.ctx) li.appendChild(el('small', f.ctx));
+        box.appendChild(li);
+    });
+    if (findings.length > 200) box.appendChild(el('li', (findings.length - 200) + ' temuan lain tidak ditampilkan.'));
+}
+function showScore(node, n) { node.textContent = n + '/100'; node.className = 'score ' + level(n); }
+
+// ===== DOM helpers =====
+const URL_ATTRS = ['href', 'src', 'action', 'formaction', 'xlink:href', 'data', 'poster', 'background'];
+const badScheme = v => /^(?:javascript|vbscript|data:text\/html|data:image\/svg)/i.test(String(v).replace(/[\u0000-\u0020]+/g, ''));
+function walk(root, fn) {
+    root.querySelectorAll('*').forEach(n => { fn(n); if (n.localName === 'template' && n.content) walk(n.content, fn); });
+}
+const parse = html => new DOMParser().parseFromString(html, 'text/html'); // inert: nothing runs or loads
+function describe(n) { return '<' + n.localName + (n.id ? '#' + n.id : '') + '>'; }
+
+// ===== 1. DOM Scanner =====
+function scanDoc(root, live) {
+    const findings = [], scripts = [];
+    let idx = 0;
+    walk(root, n => {
+        const tag = n.localName;
+        if (tag === 'script') {
+            idx++;
+            const src = n.getAttribute('src') || n.getAttribute('href') || n.getAttribute('xlink:href');
+            const own = live && OWN.includes(n);
+            scripts.push({ sev: 'low', name: 'Script #' + idx + (src ? ' eksternal' : ' inline') + (own ? ' (milik Sentinel)' : ''), ctx: src || n.textContent.length + ' karakter' });
+            if (own) return;
+            findings.push({ sev: 'low', name: src ? 'Script eksternal' : 'Script inline', where: 'script #' + idx, ctx: clip(src || n.textContent) });
+            if (src && /^(?:https?:)?\/\//i.test(src)) findings.push(...analyze(src, 'src script #' + idx, ['c2_url']));
+            if (src && badScheme(src)) findings.push({ sev: 'high', name: 'Script dari URL data:/javascript:', where: 'script #' + idx, ctx: clip(src) });
+            findings.push(...analyze(n.textContent, 'script #' + idx, CODE_IDS));
+        }
+        for (const a of n.attributes) {
+            const name = a.name.toLowerCase(), v = a.value;
+            if (name.startsWith('on')) {
+                findings.push({ sev: 'med', name: 'Handler inline ' + name, where: describe(n), ctx: clip(v) });
+                findings.push(...analyze(v, name + ' pada ' + describe(n), CODE_IDS));
+            } else if (URL_ATTRS.includes(name) && badScheme(v)) {
+                findings.push({ sev: 'high', name: 'URL berbahaya di ' + name, where: describe(n), ctx: clip(v) });
+            } else if (URL_ATTRS.includes(name) && tag !== 'script') findings.push(...analyze(v, name + ' pada ' + describe(n), ['c2_url']));
+        }
+        if (tag === 'iframe' && n.id !== 'sv-frame') {
+            const why = [], src = n.getAttribute('src') || '';
+            const style = (n.getAttribute('style') || '').replace(/\s/g, '').toLowerCase();
+            if (/display:none|visibility:hidden|opacity:0(?![.\d])/.test(style) || n.hidden || ['0', '1'].includes(n.getAttribute('width')) || ['0', '1'].includes(n.getAttribute('height'))) why.push('tersembunyi');
+            if (/^(?:https?:)?\/\//i.test(src) && !n.hasAttribute('sandbox')) why.push('eksternal tanpa sandbox');
+            if (n.hasAttribute('srcdoc')) why.push('memakai srcdoc');
+            if (why.length) findings.push({ sev: 'med', name: 'Iframe mencurigakan: ' + why.join(', '), where: describe(n), ctx: clip(src) });
+        }
+        const act = tag === 'form' ? n.getAttribute('action') : n.getAttribute('formaction');
+        if (act && /^(?:https?:)?\/\//i.test(act)) {
+            let foreign = true;
+            try { if (live && /^https?:/.test(location.protocol)) foreign = new URL(act, location.href).origin !== location.origin; } catch (_) {}
+            if (foreign) findings.push({ sev: 'med', name: 'Form mengirim ke domain lain', where: describe(n), ctx: clip(act) });
+        }
+        if (tag === 'meta' && /refresh/i.test(n.getAttribute('http-equiv') || '')) findings.push({ sev: 'med', name: 'Meta refresh (pengalihan otomatis)', ctx: clip(n.getAttribute('content') || '') });
+    });
+    return { findings, scripts };
+}
+function runDomScan() {
+    const live = $('sn-src').value === 'live', html = $('sn-paste').value;
+    if (!live && !html.trim()) { toast('Tempel HTML dulu'); return; }
+    if (!live && new Blob([html]).size > MAX) { toast('Maksimal 2 MB'); return; }
+    const r = scanDoc(live ? document : parse(html), live), n = scoreOf(r.findings);
+    showScore($('sn-score'), n);
+    $('sn-sum').textContent = r.findings.length + ' temuan · ' + r.scripts.length + ' script · skor risiko heuristik ' + n + '/100. STATIC ANALYSIS ONLY — skor 0 bukan jaminan aman.';
+    renderList($('sn-list'), r.findings, 'Tidak ada pola yang dikenali.');
+    renderList($('sn-scripts'), r.scripts, 'Tidak ada script.');
+}
+$('sn-run').addEventListener('click', runDomScan);
+$('sn-src').addEventListener('change', () => $('sn-paste').hidden = $('sn-src').value !== 'paste');
+
+// Harmless test fixtures. Hidden, and fragment-parsed scripts never execute.
+function addDemo() {
+    if ($('nx-demo')) { toast('Elemen uji sudah terpasang'); return; }
+    const d = el('div'); d.id = 'nx-demo'; d.hidden = true;
+    d.innerHTML = '<script>/* uji: eval(atob("ZGVtbw==")) ; document.write("x") */<\/script>' +
+        '<button onclick="void 0">uji</button><a href="javascript:void(0)">uji</a>' +
+        '<iframe style="display:none"></iframe><form action="https://example.invalid/kirim"></form>';
+    document.body.appendChild(d);
+    toast('Elemen uji (tidak berbahaya) dipasang');
+}
+$('sn-demo').addEventListener('click', () => { addDemo(); $('sn-src').value = 'live'; $('sn-paste').hidden = true; runDomScan(); });
+$('ds-demo').addEventListener('click', addDemo);
+
+// ===== 2. DOM Sanitizer (reversible) =====
+let undo = [];
+function strip() {
+    const log = [], nodes = [];
+    walk(document, n => nodes.push(n));
+    nodes.forEach(n => {
+        if (n.localName === 'script') {
+            if (OWN.includes(n)) return;
+            const mark = document.createComment('nx-removed');
+            const what = n.getAttribute('src') || n.textContent;
+            n.replaceWith(mark);
+            undo.push(() => { if (mark.parentNode) { mark.replaceWith(n); return true; } return false; });
+            log.push({ sev: 'med', name: 'Node <script> dihapus', ctx: clip(what) });
+            return;
+        }
+        [...n.attributes].forEach(a => {
+            const name = a.name, v = a.value, lower = name.toLowerCase();
+            if (!(lower.startsWith('on') || (URL_ATTRS.includes(lower) && /^(?:javascript|vbscript)/i.test(v.replace(/[\u0000-\u0020]+/g, ''))))) return;
+            const ns = a.namespaceURI;
+            n.removeAttributeNode(a);
+            // Putting a javascript: src back on a frame would RUN it, so that one stays removed.
+            const runs = !lower.startsWith('on') && ['iframe', 'frame', 'object', 'embed'].includes(n.localName);
+            if (!runs) undo.push(() => { ns ? n.setAttributeNS(ns, name, v) : n.setAttribute(name, v); return true; });
+            log.push({ sev: 'med', name: 'Atribut ' + name + ' dihapus' + (runs ? ' (permanen: restore akan mengeksekusinya)' : ''), where: describe(n), ctx: clip(v) });
+        });
+    });
+    $('ds-sum').textContent = log.length ? log.length + ' item dihapus.' : 'Tidak ada script / handler asing di halaman ini. Coba “Pasang elemen uji”.';
+    if (log.length) renderList($('ds-list'), log, '');
+    $('ds-restore').disabled = !undo.length;
+}
+function restore() {
+    let ok = 0; const total = undo.length;
+    for (let i = undo.length - 1; i >= 0; i--) if (undo[i]()) ok++;
+    undo = [];
+    $('ds-list').textContent = '';
+    $('ds-sum').textContent = ok + ' dari ' + total + ' item dipulihkan.';
+    $('ds-restore').disabled = true;
+}
+$('ds-strip').addEventListener('click', strip);
+$('ds-restore').addEventListener('click', restore);
+
+// ===== HTML cleaner =====
+const DROP = ['script', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'base', 'noscript', 'noembed', 'noframes', 'portal'];
+function cleanOnce(html, removed) {
+    const doc = parse(html), nodes = [];
+    const count = k => removed[k] = (removed[k] || 0) + 1;
+    walk(doc, n => nodes.push(n));
+    nodes.forEach(n => {
+        const tag = n.localName.toLowerCase();
+        const animatesUrl = ['animate', 'set'].includes(tag) && /href|^on/i.test(n.getAttribute('attributeName') || '');
+        if (DROP.includes(tag) || animatesUrl || (tag === 'meta' && n.hasAttribute('http-equiv')) || (tag === 'link' && /import|preload|prefetch|preconnect|dns-prefetch/i.test(n.getAttribute('rel') || ''))) {
+            count('<' + tag + '>'); n.remove(); return;
+        }
+        [...n.attributes].forEach(a => {
+            const name = a.name.toLowerCase();
+            if (name.startsWith('on')) { count('atribut on*'); n.removeAttributeNode(a); }
+            else if (name === 'srcdoc' || name === 'ping') { count(name); n.removeAttributeNode(a); }
+            else if (URL_ATTRS.includes(name) && badScheme(a.value)) { count('URL javascript:/data: berbahaya'); n.removeAttributeNode(a); }
+        });
+    });
+    const it = doc.createNodeIterator(doc, NodeFilter.SHOW_COMMENT), comments = [];
+    for (let c; (c = it.nextNode());) comments.push(c);
+    comments.forEach(c => c.remove());
+    return '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
+}
+function cleanHTML(html) {
+    const removed = {};
+    let out = cleanOnce(html, removed);
+    for (let i = 0; i < 4; i++) { // re-parse until stable (guards against mutation XSS)
+        const next = cleanOnce(out, removed);
+        if (next === out) return { out, removed };
+        out = next;
+    }
+    throw new Error('HTML tidak stabil setelah dibersihkan; hasil ditolak demi keamanan.');
+}
+
+// ===== Safe View =====
+function sourceHTML(which) {
+    if (which === 'live') return '<!DOCTYPE html>' + document.documentElement.outerHTML;
+    return $(which === 'paste' ? 'sn-paste' : 'fs-text').value;
+}
+function safeView(asText) {
+    const src = sourceHTML($('sv-src').value);
+    if (!src.trim()) { toast('Sumber masih kosong'); return; }
+    if ($('sv-src').value !== 'live' && new Blob([src]).size > MAX) { toast('Maksimal 2 MB'); return; }
+    let r; try { r = cleanHTML(src); } catch (e) { $('sv-sum').textContent = e.message; return; }
+    const rep = Object.entries(r.removed).map(([k, v]) => v + '× ' + k).join(', ') || 'tidak ada elemen aktif';
+    $('sv-sum').textContent = 'Dibuang: ' + rep + '.';
+    $('sv-frame').hidden = asText; $('sv-pre').hidden = !asText;
+    if (asText) {
+        const d = parse(r.out); d.querySelectorAll('style,template').forEach(n => n.remove());
+        $('sv-pre').textContent = (d.body ? d.body.textContent : '').replace(/\n\s*\n+/g, '\n').trim();
+    } else {
+        const csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:">';
+        $('sv-frame').srcdoc = r.out.replace('<head>', '<head>' + csp);
+    }
+}
+$('sv-run').addEventListener('click', () => safeView(false));
+$('sv-text').addEventListener('click', () => safeView(true));
+
+// ===== Layered decoder =====
+const latin1 = b => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192)); return s; };
+function readable(b) {
+    if (!b.length) return false;
+    let ok = 0; for (const c of b) if (c === 9 || c === 10 || c === 13 || (c >= 32 && c < 127) || c >= 160) ok++;
+    if (ok / b.length < 0.92) return false;
+    try { new TextDecoder('utf-8', { fatal: true }).decode(b); return true; } catch (_) { return false; }
+}
+const KEYWORDS = /eval\s*\(|document\.|window\.|function\s*\(|<script|https?:\/\/|fetch\s*\(|XMLHttpRequest|powershell|cmd\.exe|\/bin\/sh|alert\s*\(/i;
+function xorBreak(b) {
+    if (b.length < 8 || b.length > 65536) return null;
+    let best = null, bestScore = 0;
+    for (let k = 1; k < 256; k++) {
+        const x = b.map(c => c ^ k);
+        if (!readable(x)) continue;
+        const s = latin1(x), hits = (s.match(new RegExp(KEYWORDS.source, 'gi')) || []).length;
+        if (!hits) continue;
+        const score = hits * 1000 + (s.match(/[a-z ]/g) || []).length / s.length;
+        if (score > bestScore) { best = { key: k, text: s }; bestScore = score; }
+    }
+    return best;
+}
+function candidates(text) {
+    const out = [];
+    const add = (kind, raw, bytes) => { if (out.length < 80 && bytes.length >= 6) out.push({ kind, raw, bytes: Uint8Array.from(bytes) }); };
+    let m;
+    const b64 = /[A-Za-z0-9+\/_-]{16,}={0,2}/g;
+    while ((m = b64.exec(text)) && out.length < 40) {
+        const s = m[0].replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+        if (s.length % 4 === 1 || /^[0-9a-fA-F]+$/.test(s)) continue;
+        try { add('Base64', m[0], Array.from(atob(s), c => c.charCodeAt(0))); } catch (_) {}
+    }
+    const hex = /(?:\\x[0-9a-fA-F]{2}){6,}|\b(?:[0-9a-fA-F]{2}){8,}\b/g;
+    while ((m = hex.exec(text)) && out.length < 60) add('Hex', m[0], m[0].replace(/\\x/g, '').match(/../g).map(h => parseInt(h, 16)));
+    const arr = /\b(?:(?:0x[0-9a-fA-F]{1,4}|\d{1,5})\s*,\s*){5,}(?:0x[0-9a-fA-F]{1,4}|\d{1,5})\b/g;
+    while ((m = arr.exec(text)) && out.length < 80) {
+        const nums = m[0].split(',').map(Number);
+        if (nums.every(n => n >= 0 && n < 256)) add('Char-code array', m[0], nums);
+    }
+    return out;
+}
+function decodeLayers(text) {
+    const layers = [], seen = new Set();
+    (function dig(src, depth, chain, root) {
+        if (depth > 4) return;
+        for (const c of candidates(src)) {
+            if (layers.length >= 25) return;
+            let t = null, kind = c.kind;
+            if (readable(c.bytes)) t = new TextDecoder().decode(c.bytes);
+            // A readable but keyword-free result may still be XOR-masked.
+            if (t === null || !KEYWORDS.test(t)) {
+                const x = xorBreak(c.bytes);
+                if (x) { t = x.text; kind += ' → XOR 0x' + x.key.toString(16).padStart(2, '0'); }
+            }
+            if (t === null || seen.has(t)) continue;
+            seen.add(t);
+            const path = chain.concat(kind);
+            layers.push({ path: path.join(' → '), text: t.slice(0, 100000), raw: root || c.raw });
+            dig(t, depth + 1, path, root || c.raw);
+        }
+    })(text, 1, [], null);
+    return layers;
+}
+
+// ===== JS / JSON neutralizer =====
+function neutralizeJS(code, removed) {
+    const count = (k, n) => removed[k] = (removed[k] || 0) + n;
+    const sub = (re, to, k) => { let n = 0; code = code.replace(re, (...a) => { n++; return typeof to === 'function' ? to(...a) : to; }); if (n) count(k, n); };
+    const hasExec = /\b(?:eval|Function)\s*\(|document\s*\.\s*write/.test(code);
+    sub(/<script\b[\s\S]*?(?:<\/script\s*>|$)/gi, '/* [NEXUS] blok script dibuang */', 'blok <script>');
+    sub(/\beval\b(?=\s*(?:\(|\)\s*\())/g, '__NX_BLOCKED_eval', 'eval');
+    sub(/(?<![.\w])Function(?=\s*\()/g, '__NX_BLOCKED_Function', 'Function()');
+    sub(/\bdocument\s*\.\s*write(ln)?(?=\s*\()/g, '__NX_BLOCKED_write', 'document.write');
+    if (hasExec) sub(/(?<![.\w])atob(?=\s*\()/g, '__NX_BLOCKED_atob', 'atob');
+    sub(/\bset(Timeout|Interval)(?=\s*\(\s*["'`])/g, (_, a) => '__NX_BLOCKED_set' + a, 'timer berbasis string');
+    sub(/javascript\s*:/gi, 'blocked:', 'javascript:');
+    return code;
+}
+function cleanValue(v, removed, depth) {
+    if (depth > 200) throw new Error('JSON terlalu dalam');
+    if (typeof v === 'string') {
+        if (!/<[a-z!\/]|javascript\s*:|\beval\s*\(|Function\s*\(/i.test(v)) return v;
+        if (/<[a-z!\/]/i.test(v)) {
+            const d = parse(cleanHTML(v).out);
+            removed['markup aktif di string'] = (removed['markup aktif di string'] || 0) + 1;
+            return (d.head.innerHTML + d.body.innerHTML);
+        }
+        return neutralizeJS(v, removed);
+    }
+    if (Array.isArray(v)) return v.map(x => cleanValue(x, removed, depth + 1));
+    if (v && typeof v === 'object') {
+        const o = {};
+        for (const k of Object.keys(v)) {
+            if (k === '__proto__' || k === 'constructor' || k === 'prototype') { removed['kunci berbahaya'] = (removed['kunci berbahaya'] || 0) + 1; continue; }
+            o[k] = cleanValue(v[k], removed, depth + 1);
+        }
+        return o;
+    }
+    return v;
+}
+
+// ===== SHA-256 (WebCrypto, with fallback for non-secure contexts) =====
+async function sha256(bytes) {
+    const hex = a => Array.from(a, x => x.toString(16).padStart(2, '0')).join('');
+    if (window.crypto && crypto.subtle) return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+    return shaJS(bytes);
+}
+function shaJS(data) {
+    const K = [], H = [];
+    for (let n = 2; K.length < 64; n++) {
+        let p = true; for (let d = 2; d * d <= n; d++) if (n % d === 0) { p = false; break; }
+        if (!p) continue;
+        if (H.length < 8) H.push((Math.pow(n, 1 / 2) % 1 * 4294967296) >>> 0);
+        K.push((Math.pow(n, 1 / 3) % 1 * 4294967296) >>> 0);
+    }
+    const len = data.length, total = ((len + 72) >> 6) << 6;
+    const buf = new Uint8Array(total); buf.set(data); buf[len] = 128;
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(total - 8, Math.floor(len / 536870912)); dv.setUint32(total - 4, (len << 3) >>> 0);
+    const w = new Uint32Array(64), rot = (x, n) => (x >>> n) | (x << (32 - n));
+    for (let o = 0; o < total; o += 64) {
+        for (let i = 0; i < 64; i++) w[i] = i < 16 ? dv.getUint32(o + i * 4) : (w[i - 16] + (rot(w[i - 15], 7) ^ rot(w[i - 15], 18) ^ (w[i - 15] >>> 3)) + w[i - 7] + (rot(w[i - 2], 17) ^ rot(w[i - 2], 19) ^ (w[i - 2] >>> 10))) >>> 0;
+        let [a, b, c, d, e, f, g, h] = H;
+        for (let i = 0; i < 64; i++) {
+            const t1 = (h + (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) >>> 0;
+            const t2 = ((rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+            h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+        }
+        [a, b, c, d, e, f, g, h].forEach((v, i) => H[i] = (H[i] + v) >>> 0);
+    }
+    return H.map(v => v.toString(16).padStart(8, '0')).join('');
+}
+
+// ===== Image metadata =====
+function imageType(b) {
+    if (b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return 'image/jpeg';
+    if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) return 'image/png';
+    return null;
+}
+function hasGPS(t) { // t = TIFF block
+    try {
+        const dv = new DataView(t.buffer, t.byteOffset, t.byteLength), le = t[0] === 0x49;
+        const ifd = dv.getUint32(4, le), n = dv.getUint16(ifd, le);
+        for (let i = 0; i < n; i++) if (dv.getUint16(ifd + 2 + i * 12, le) === 0x8825) return true;
+    } catch (_) {}
+    return false;
+}
+function metadata(b, type) {
+    const found = [], add = (name, sev) => found.push({ sev: sev || 'med', name });
+    const ascii = (o, n) => latin1(b.subarray(o, o + n));
+    const exif = t => { add('Metadata EXIF'); if (hasGPS(t)) add('Lokasi GPS tertanam di EXIF', 'high'); };
+    if (type === 'image/jpeg') {
+        let o = 2;
+        while (o + 4 <= b.length && b[o] === 0xFF) {
+            const m = b[o + 1];
+            if (m === 0xDA || m === 0xD9) break;
+            const len = (b[o + 2] << 8) | b[o + 3];
+            const head = ascii(o + 4, 40);
+            if (m === 0xE1 && head.startsWith('Exif')) exif(b.subarray(o + 10, o + 2 + len));
+            else if (m === 0xE1 && head.includes('ns.adobe.com')) add('Metadata XMP');
+            else if (m === 0xED) add('Metadata IPTC / Photoshop');
+            else if (m === 0xFE) add('Komentar JPEG', 'low');
+            o += 2 + len;
+        }
+        let end = -1; for (let i = b.length - 2; i >= o; i--) if (b[i] === 0xFF && b[i + 1] === 0xD9) { end = i + 2; break; }
+        if (end > 0 && b.length - end > 16) add('Data tambahan ' + (b.length - end) + ' byte setelah akhir gambar', 'high');
+    } else {
+        let o = 8;
+        while (o + 12 <= b.length) {
+            const len = new DataView(b.buffer, b.byteOffset + o).getUint32(0), t = ascii(o + 4, 4);
+            if (t === 'eXIf') exif(b.subarray(o + 8, o + 8 + len));
+            else if (['tEXt', 'zTXt', 'iTXt'].includes(t)) add(ascii(o + 8, 40).startsWith('XML:com.adobe.xmp') ? 'Metadata XMP' : 'Chunk teks ' + t);
+            else if (t === 'tIME') add('Waktu modifikasi (tIME)', 'low');
+            else if (t === 'acTL') add('PNG animasi: hanya frame pertama yang dipertahankan', 'low');
+            o += 12 + len;
+            if (t === 'IEND') break;
+        }
+        if (b.length - o > 0) add('Data tambahan ' + (b.length - o) + ' byte setelah IEND', 'high');
+    }
+    return found;
+}
+async function reencode(bytes, type) {
+    const bmp = await createImageBitmap(new Blob([bytes], { type }), { imageOrientation: 'from-image' });
+    if (bmp.width * bmp.height > 24e6) { bmp.close(); throw new Error('Resolusi di atas 24 MP, terlalu besar untuk canvas di ponsel.'); }
+    const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+    c.getContext('2d').drawImage(bmp, 0, 0); bmp.close();
+    const blob = await new Promise(r => c.toBlob(r, type, 0.95));
+    if (!blob) throw new Error('Gagal re-encode gambar.');
+    return new Uint8Array(await blob.arrayBuffer());
+}
+
+// ===== Rule generator =====
+function makeRules(findings, layers) {
+    const q = s => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\t/g, '\\t').replace(/[^\x20-\x7e]/g, '.');
+    const rx = s => s.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
+    const order = { high: 0, med: 1, low: 2 };
+    const uniq = [];
+    [...findings].sort((a, b) => order[a.sev] - order[b.sev]).forEach(f => { if (f.hit && !uniq.some(u => u.id === f.id)) uniq.push(f); });
+    return uniq.slice(0, 3).map(f => {
+        const layer = f.layer != null ? layers[f.layer] : null;
+        // If the hit was only visible after decoding, match the encoded form that sits in the file.
+        const needle = (layer ? layer.raw : f.hit).slice(0, 60);
+        return '# ' + f.name + (layer ? ' (ditemukan setelah decode; rule mencocokkan bentuk terenkode)' : '') + '\n' +
+            'regex: /' + (layer ? rx(needle) : RULES.find(r => r.id === f.id).re.source) + '/' + (layer ? '' : RULES.find(r => r.id === f.id).re.flags) + '\n\n' +
+            'rule NEXUS_' + f.id + ' {\n  strings:\n    $a = "' + q(needle) + '"\n  condition:\n    $a\n}';
+    }).join('\n\n');
+}
+
+// ===== 3. File / Code Sanitizer =====
+let result = null, job = 0, imgUrl = null;
+function resetResults() {
+    job++; result = null;
+    $('fs-results').hidden = true; $('fs-dl').disabled = true; $('fs-hash').textContent = '';
+    if (imgUrl) { URL.revokeObjectURL(imgUrl); imgUrl = null; }
+    $('fs-img').removeAttribute('src');
+}
+async function process(bytes, name) {
+    resetResults();
+    const id = job, status = $('fs-status');
+    status.textContent = 'Menganalisis ' + name + '…';
+    await new Promise(r => setTimeout(r, 30));
+    try {
+        const ext = (name.split('.').pop() || '').toLowerCase(), base = name.replace(/\.[^.]*$/, '') || 'file';
+        const type = imageType(bytes);
+        let findings = [], layers = [], out, outName, mime, note, text = '';
+        if (type) {
+            findings = metadata(bytes, type);
+            out = await reencode(bytes, type);
+            const left = metadata(out, type);
+            mime = type; outName = base + '.clean.' + (type === 'image/png' ? 'png' : 'jpg');
+            note = 'Gambar di-encode ulang lewat canvas. ' + (left.length ? 'Masih terdeteksi: ' + left.map(x => x.name).join(', ') : 'Tidak ada EXIF/XMP/teks tersisa pada hasil.') + (type === 'image/jpeg' ? ' JPEG dikompresi ulang (kualitas 95).' : '');
+        } else {
+            if (['jpg', 'jpeg', 'png'].includes(ext)) throw new Error('Isi file bukan JPEG/PNG yang valid.');
+            const enc = bytes[0] === 0xFF && bytes[1] === 0xFE ? 'utf-16le' : bytes[0] === 0xFE && bytes[1] === 0xFF ? 'utf-16be' : 'utf-8';
+            text = new TextDecoder(enc).decode(bytes);
+            if (text.includes('\u0000')) throw new Error('File biner tidak didukung.');
+            findings = analyze(text, 'isi file');
+            layers = decodeLayers(text);
+            layers.forEach((l, i) => analyze(l.text, 'decode: ' + l.path).forEach(f => findings.push(Object.assign(f, { layer: i }))));
+            const removed = {};
+            const isHTML = ext === 'html' || ext === 'htm' || (!['js', 'json'].includes(ext) && /^\s*(?:<!--[\s\S]*?-->\s*)*<(?:!doctype|[a-z])/i.test(text));
+            let clean;
+            if (isHTML) {
+                const r = cleanHTML(text); clean = r.out; Object.assign(removed, r.removed);
+                outName = base + '.clean.html'; mime = 'text/html';
+                note = 'HTML: elemen aktif dibuang. Ini pembersihan level browser, bukan jaminan untuk dipasang di situs produksi.';
+            } else if (ext === 'json') {
+                let data; try { data = JSON.parse(text); } catch (e) { throw new Error('JSON tidak valid: ' + e.message); }
+                clean = JSON.stringify(cleanValue(data, removed, 0), null, 2);
+                outName = base + '.clean.json'; mime = 'application/json';
+                note = 'JSON: kunci prototype-pollution dan konten aktif di string dibersihkan.';
+            } else {
+                clean = neutralizeJS(text, removed);
+                outName = base + '.clean.' + (ext === 'js' ? 'js.txt' : 'txt'); mime = 'text/plain';
+                note = 'Kode DINETRALKAN, bukan dibuktikan aman: pemanggilan berisiko diganti nama. Penyamaran lain bisa lolos; jangan jalankan kode yang tidak Anda percaya.';
+            }
+            const rep = Object.entries(removed).map(([k, v]) => v + '× ' + k).join(', ');
+            note += ' Perubahan: ' + (rep || 'tidak ada elemen aktif yang dibuang') + '.';
+            out = new TextEncoder().encode(clean);
+        }
+        const [h1, h2] = await Promise.all([sha256(bytes), sha256(out)]);
+        if (id !== job) return;
+        result = { out, outName, mime };
+        $('fs-results').hidden = false; $('fs-dl').disabled = false;
+        status.textContent = name + ' · ' + bytes.length + ' → ' + out.length + ' byte';
+        $('fs-hash').textContent = '';
+        $('fs-hash').append(el('div', 'SHA-256 sebelum: ' + h1), el('div', 'SHA-256 sesudah: ' + h2));
+        showScore($('fs-score'), scoreOf(findings));
+        renderList($('fs-list'), findings, type ? 'Tidak ada metadata yang dikenali.' : 'Tidak ada pola yang dikenali.');
+        $('fs-outnote').textContent = note;
+        $('fs-out').hidden = !!type; $('fs-img').hidden = !type;
+        if (type) { imgUrl = URL.createObjectURL(new Blob([out], { type })); $('fs-img').src = imgUrl; $('fs-out').textContent = ''; }
+        else { const s = new TextDecoder().decode(out); $('fs-out').textContent = s.length > 100000 ? s.slice(0, 100000) + '\n… (dipotong di pratinjau; unduhan lengkap)' : s; }
+        $('fs-declc').hidden = !!type; $('fs-dec').textContent = '';
+        if (!layers.length) $('fs-dec').appendChild(el('p', 'Tidak ada lapisan terenkode yang terbaca.', 'note'));
+        layers.forEach(l => $('fs-dec').append(el('p', l.path, 'note'), el('pre', l.text.slice(0, 2000), 'out')));
+        const rules = type ? '' : makeRules(findings, layers);
+        $('fs-rulec').hidden = !rules; $('fs-rules').textContent = rules;
+    } catch (e) {
+        if (id === job) status.textContent = 'Gagal: ' + (e.message || e);
+    }
+}
+async function takeFile(f) {
+    if (!f) return;
+    resetResults();
+    $('fs-text').value = '';
+    if (!/\.(html?|js|json|txt|jpe?g|png)$/i.test(f.name)) { $('fs-status').textContent = 'Tipe file tidak didukung.'; return; }
+    if (f.size > MAX) { $('fs-status').textContent = 'File melebihi 2 MB.'; return; }
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    if (!imageType(bytes)) $('fs-text').value = new TextDecoder().decode(bytes);
+    process(bytes, f.name);
+}
+const drop = $('fs-drop');
+drop.addEventListener('click', () => $('fs-file').click());
+$('fs-file').addEventListener('change', e => { takeFile(e.target.files[0]); e.target.value = ''; });
+['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(t => drop.addEventListener(t, () => drop.classList.remove('over')));
+// A file dropped anywhere must never make the browser open (and run) it.
+['dragover', 'drop'].forEach(t => window.addEventListener(t, e => {
+    if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return;
+    e.preventDefault();
+    if (t === 'drop' && !$('v-file').hidden) takeFile(e.dataTransfer.files[0]);
+}));
+$('fs-run').addEventListener('click', () => {
+    const t = $('fs-text').value;
+    if (!t.trim()) { toast('Tempel teks dulu'); return; }
+    const bytes = new TextEncoder().encode(t);
+    if (bytes.length > MAX) { toast('Maksimal 2 MB'); return; }
+    let ext = 'js';
+    if (/^\s*</.test(t)) ext = 'html'; else try { JSON.parse(t); ext = 'json'; } catch (_) {}
+    process(bytes, 'tempelan.' + ext);
+});
+$('fs-clear').addEventListener('click', () => { resetResults(); $('fs-text').value = ''; $('fs-status').textContent = 'Belum ada input.'; });
+$('fs-dl').addEventListener('click', () => {
+    if (!result) return;
+    const url = URL.createObjectURL(new Blob([result.out], { type: result.mime }));
+    const a = el('a'); a.href = url; a.download = result.outName;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+$('fs-text').addEventListener('input', () => { if (result) { resetResults(); $('fs-status').textContent = 'Teks berubah — analisis ulang.'; } });
+$('fs-copy').addEventListener('click', () => {
+    const fail = () => toast('Gagal menyalin; pilih teksnya manual');
+    navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText($('fs-rules').textContent).then(() => toast('Rule disalin'), fail) : fail();
+});
 })();
 </script>
 </body>
